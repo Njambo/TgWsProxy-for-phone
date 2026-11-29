@@ -35,7 +35,7 @@ def _split(text):
 
 
 def start(sink, port, secret, dc_ip, buf_kb, pool_size, cfproxy, h2,
-          user_domains, worker_domains, no_secure, verbose):
+          user_domains, no_secure, verbose):
     global _thread
     with _lock:
         if _thread is not None and _thread.is_alive():
@@ -49,7 +49,6 @@ def start(sink, port, secret, dc_ip, buf_kb, pool_size, cfproxy, h2,
         proxy_config.pool_size = max(0, int(pool_size))
         proxy_config.fallback_cfproxy = bool(cfproxy)
         proxy_config.cfproxy_user_domains = coerce_domain_list(_split(user_domains))
-        proxy_config.cfproxy_worker_domains = coerce_domain_list(_split(worker_domains))
         proxy_config.cfproxy_h2_media = bool(h2)
         proxy_config.disable_secure = bool(no_secure)
         proxy_config.fake_tls_domain = ""

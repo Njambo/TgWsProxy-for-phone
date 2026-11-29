@@ -24,7 +24,6 @@ object PythonEngine {
     data class Settings(
         val port: Int,
         val secretHex: String,
-        val workerDomains: String,
         val userDomains: String,
         val bufKb: Int,
         val poolSize: Int,
@@ -45,7 +44,7 @@ object PythonEngine {
     fun start(context: Context, settings: Settings, sink: PyLogSink) {
         module(context).callAttr(
             "start", sink, settings.port, settings.secretHex, DC_IP, settings.bufKb, settings.poolSize,
-            settings.cfproxy, settings.h2, settings.userDomains, settings.workerDomains,
+            settings.cfproxy, settings.h2, settings.userDomains,
             settings.noSecure, settings.verbose
         )
     }

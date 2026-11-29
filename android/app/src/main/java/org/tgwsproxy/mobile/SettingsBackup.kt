@@ -13,8 +13,8 @@ object SettingsBackup {
     private const val VERSION = 1
 
     private val STRING_KEYS = listOf(
-        "secret", "worker", "theme", "palette", "screen_reader",
-        "narrator_source", "narrator_voice", "custom_ips", "profile_name",
+        "secret", "theme", "palette", "screen_reader",
+        "narrator_source", "narrator_voice", "profile_name",
         "engine", "py_domains",
     )
     private val INT_RANGES = mapOf(
@@ -64,7 +64,6 @@ object SettingsBackup {
             val clean = when (key) {
                 "secret" -> value.takeIf { it.length in 2..128 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }
                 "profile_name" -> value.take(30)
-                "custom_ips" -> value.takeIf { it.length <= 4000 }
                 "engine" -> value.takeIf { it == "native" || it == "python" }
                 else -> value.takeIf { it.length <= 500 && it.none { c -> c.isISOControl() && c != '\n' } }
             }

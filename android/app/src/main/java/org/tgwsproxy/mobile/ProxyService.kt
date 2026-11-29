@@ -15,8 +15,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import org.tgwsproxy.mobile.core.ProxyServer
-import org.tgwsproxy.mobile.core.parseCustomIps
-import org.tgwsproxy.mobile.core.parseDomains
 import kotlin.concurrent.thread
 
 class ProxyService : Service() {
@@ -34,10 +32,6 @@ class ProxyService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val port = intent?.getIntExtra(EXTRA_PORT, DEFAULT_PORT) ?: DEFAULT_PORT
         val secretHex = intent?.getStringExtra(EXTRA_SECRET)
-        val workerDomains = parseDomains(intent?.getStringExtra(EXTRA_WORKER))
-        val customIps = parseCustomIps(
-            getSharedPreferences("proxy", Context.MODE_PRIVATE).getString("custom_ips", null)
-        )
         if (secretHex == null) {
             stopSelf()
             return START_NOT_STICKY
@@ -59,19 +53,16 @@ class ProxyService : Service() {
 
         val prefs = getSharedPreferences("proxy", Context.MODE_PRIVATE)
         if (prefs.getString("engine", "native") == "python") {
-            startPython(port, secretHex, workerDomains.joinToString(","), prefs)
+            startPython(port, secretHex, prefs)
             return START_NOT_STICKY
         }
 
         val instance = ProxyServer(
             port = port,
             secret = hexToBytes(secretHex),
-            workerDomains = workerDomains,
-            customIps = customIps,
             onRoute = { route -> ProxyRuntime.setRoute(route) },
         ) { line -> ProxyRuntime.log(line) }
         server = instance
-        if (customIps.isNotEmpty()) ProxyRuntime.log("Свои IP-адреса: ${customIps.size}")
         try {
             instance.start()
         } catch (exception: Exception) {
@@ -84,13 +75,12 @@ class ProxyService : Service() {
     }
 
     /** Оригинальный TG WS Proxy на встроенном Python (Настройки → Движок). */
-    private fun startPython(port: Int, secretHex: String, workerDomains: String, prefs: SharedPreferences) {
+    private fun startPython(port: Int, secretHex: String, prefs: SharedPreferences) {
         pythonRunning = true
         ProxyRuntime.log("Движок: оригинальный (Python)")
         val settings = PythonEngine.Settings(
             port = port,
             secretHex = secretHex,
-            workerDomains = workerDomains,
             userDomains = prefs.getString("py_domains", "") ?: "",
             bufKb = prefs.getInt("py_buf", 256).coerceIn(4, 4096),
             poolSize = prefs.getInt("py_pool", 4).coerceIn(0, 16),
@@ -188,14 +178,12 @@ class ProxyService : Service() {
         private const val NOTIFICATION_ID = 1443
         const val EXTRA_PORT = "port"
         const val EXTRA_SECRET = "secret"
-        const val EXTRA_WORKER = "worker"
         const val DEFAULT_PORT = 1443
 
-        fun start(context: Context, port: Int, secretHex: String, workerDomain: String) {
+        fun start(context: Context, port: Int, secretHex: String) {
             val intent = Intent(context, ProxyService::class.java)
                 .putExtra(EXTRA_PORT, port)
                 .putExtra(EXTRA_SECRET, secretHex)
-                .putExtra(EXTRA_WORKER, workerDomain)
             ContextCompat.startForegroundService(context, intent)
         }
 

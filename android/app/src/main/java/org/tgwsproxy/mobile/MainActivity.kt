@@ -102,13 +102,6 @@ import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
-import org.tgwsproxy.mobile.core.CLOUDFLARE_ANYCAST
-import org.tgwsproxy.mobile.core.CustomIp
-import org.tgwsproxy.mobile.core.IpKind
-import org.tgwsproxy.mobile.core.TelegramDc
-import org.tgwsproxy.mobile.core.encodeCustomIps
-import org.tgwsproxy.mobile.core.ipError
-import org.tgwsproxy.mobile.core.parseCustomIps
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.graphics.SolidColor
@@ -128,7 +121,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import org.tgwsproxy.mobile.core.RouteProbe
-import org.tgwsproxy.mobile.core.parseDomains
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -435,7 +427,7 @@ private fun rememberSystemScreenReader(): Boolean {
     return enabled
 }
 
-private enum class AppScreen { Main, Log, Settings, Themes, Dictor, Updates, Terminal, WorkerSetup, Menu, Profile, Engine }
+private enum class AppScreen { Main, Log, Settings, Themes, Dictor, Updates, Menu, Profile, Engine }
 
 @Composable
 private fun Screen(
@@ -465,9 +457,6 @@ private fun Screen(
     var secretHex by remember {
         mutableStateOf(prefs.getString("secret", null) ?: randomSecretHex())
     }
-    var workerDomain by remember {
-        mutableStateOf(prefs.getString("worker", null) ?: "")
-    }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -491,9 +480,8 @@ private fun Screen(
         prefs.edit()
             .putInt("port", port)
             .putString("secret", secretHex)
-            .putString("worker", workerDomain)
             .apply()
-        ProxyService.start(context, port, secretHex, workerDomain)
+        ProxyService.start(context, port, secretHex)
     }
 
     fun stopProxy() = ProxyService.stop(context)
@@ -501,7 +489,7 @@ private fun Screen(
     fun copySettings() {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
         // Несохранённые правки порта и секрета тоже попадают в копию.
-        val editor = prefs.edit().putString("secret", secretHex).putString("worker", workerDomain)
+        val editor = prefs.edit().putString("secret", secretHex)
         portText.toIntOrNull()?.let { editor.putInt("port", it) }
         editor.apply()
         clipboard.setPrimaryClip(ClipData.newPlainText("tgws-settings", SettingsBackup.export(prefs)))
@@ -553,16 +541,12 @@ private fun Screen(
         }
     }
 
-    var customIps by remember { mutableStateOf(parseCustomIps(prefs.getString("custom_ips", null))) }
-
     fun runProbe() {
         ProxyRuntime.log("— проверка соединения —")
-        prefs.edit().putString("worker", workerDomain).apply()
         RouteProbe.launch(
             hexToBytes(secretHex),
-            parseDomains(workerDomain),
+            emptyList(),
             log = { line -> ProxyRuntime.log(line) },
-            customIps = customIps,
         )
         screen = AppScreen.Log
     }
@@ -607,23 +591,6 @@ private fun Screen(
     var notesLoading by remember { mutableStateOf(false) }
     var notesFailed by remember { mutableStateOf(false) }
     val versionCode = remember { Updater.currentVersionCode(context) }
-
-    /** Возвращает текст ошибки или null, если адрес добавлен. */
-    fun addCustomIp(rawIp: String, kind: IpKind): String? {
-        val ip = rawIp.trim()
-        ipError(ip)?.let { return it }
-        val builtIn = TelegramDc.tcp.values + TelegramDc.wsRedirect.values + CLOUDFLARE_ANYCAST
-        if (ip in builtIn) return "Этот адрес уже встроен в приложение"
-        if (customIps.any { it.ip == ip }) return "Такой адрес уже добавлен"
-        customIps = customIps + CustomIp(ip, kind)
-        prefs.edit().putString("custom_ips", encodeCustomIps(customIps)).apply()
-        return null
-    }
-
-    fun removeCustomIp(item: CustomIp) {
-        customIps = customIps - item
-        prefs.edit().putString("custom_ips", encodeCustomIps(customIps)).apply()
-    }
 
     fun openUrl(url: String) {
         try {
@@ -828,8 +795,6 @@ private fun Screen(
             facts = listOf(
                 "Версия приложения" to versionName,
                 "Адрес прокси" to "127.0.0.1:${portText.ifBlank { "1443" }}",
-                "Свой Worker" to workerDomain.ifBlank { "не задан" },
-                "Свои IP-адреса" to customIps.size.toString(),
                 "Тема" to "${palette.label}, ${themeMode.label()}",
             ),
             accountName = accountName,
@@ -913,30 +878,6 @@ private fun Screen(
             palette = palette,
             onPaletteChange = onPaletteChange,
             onBack = { screen = AppScreen.Settings },
-        )
-        return
-    }
-
-    if (screen == AppScreen.WorkerSetup) {
-        WorkerSetupScreen(
-            onApply = { address ->
-                workerDomain = address
-                prefs.edit().putString("worker", address).apply()
-            },
-            onOpenCloudflare = { openUrl("https://dash.cloudflare.com/profile/api-tokens") },
-            onBack = { screen = AppScreen.Main },
-        )
-        return
-    }
-
-    if (screen == AppScreen.Terminal) {
-        TerminalScreen(
-            route = route,
-            running = running,
-            customIps = customIps,
-            onAdd = { ip, kind -> addCustomIp(ip, kind) },
-            onRemove = { item -> removeCustomIp(item) },
-            onBack = { screen = AppScreen.Main },
         )
         return
     }
@@ -1197,404 +1138,6 @@ private fun SettingsScreen(
                     )
                 }
                 Text("›", fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics { })
-            }
-        }
-    }
-}
-
-@Composable
-private fun TermLine(
-    text: String,
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    bold: Boolean = false,
-) {
-    Text(
-        text,
-        modifier = modifier,
-        fontFamily = FontFamily.Monospace,
-        fontSize = 12.sp,
-        lineHeight = 17.sp,
-        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-        color = color
-    )
-}
-
-/** Терминал: поле как у журнала; своё IP вводится прямо в нижней строке поля. */
-@Composable
-private fun TerminalScreen(
-    route: String?,
-    running: Boolean,
-    customIps: List<CustomIp>,
-    onAdd: (String, IpKind) -> String?,
-    onRemove: (CustomIp) -> Unit,
-    onBack: () -> Unit,
-) {
-    var input by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf(IpKind.Gateway) }
-    var note by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-
-    fun submit() {
-        val text = input.trim()
-        if (text.isEmpty()) return
-        val problem = onAdd(text, kind)
-        if (problem == null) {
-            val kindName = if (kind == IpKind.Gateway) "шлюз Telegram" else "Cloudflare"
-            note = "+ добавлен $text ($kindName)" to false
-            input = ""
-        } else {
-            note = "! $problem" to true
-        }
-    }
-
-    val primary = MaterialTheme.colorScheme.primary
-    val dim = MaterialTheme.colorScheme.onSurfaceVariant
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.semantics { contentDescription = "Назад" }
-            ) { Text("← Назад", modifier = Modifier.clearAndSetSemantics { }) }
-            Text(
-                "Терминал",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() }
-            )
-        }
-
-        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            OptionSelector(
-                title = "Новый адрес добавить как",
-                options = listOf(
-                    IpKind.Gateway to "Шлюз Telegram",
-                    IpKind.Cloudflare to "Cloudflare",
-                ),
-                current = kind,
-                onChange = { kind = it },
-            )
-        }
-
-        // Поле терминала: тот же вид, что у журнала подключений.
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                TermLine("Сейчас: ${route ?: "нет активного подключения"}")
-                Spacer(Modifier.height(8.dp))
-
-                TermLine(
-                    "# Мои адреса",
-                    color = primary,
-                    bold = true,
-                    modifier = Modifier.semantics { heading() }
-                )
-                if (customIps.isEmpty()) {
-                    TermLine("  (пока нет)")
-                }
-                customIps.forEach { item ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TermLine(
-                            "  ${if (item.kind == IpKind.Gateway) "gw" else "cf"}  ${item.ip}",
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics {
-                                    contentDescription = "${item.ip}, " +
-                                        if (item.kind == IpKind.Gateway) "шлюз Telegram" else "Cloudflare"
-                                },
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        TextButton(
-                            onClick = { onRemove(item) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.semantics { contentDescription = "Удалить ${item.ip}" }
-                        ) {
-                            Text("✕", fontFamily = FontFamily.Monospace, modifier = Modifier.clearAndSetSemantics { })
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-
-                TermLine(
-                    "# Встроенные адреса",
-                    color = primary,
-                    bold = true,
-                    modifier = Modifier.semantics { heading() }
-                )
-                SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        TermLine("TCP, запасной путь и Worker:")
-                        TelegramDc.tcp.entries.sortedBy { it.key }.forEach { (dc, ip) ->
-                            TermLine("  ${"DC$dc".padEnd(10)}$ip", color = MaterialTheme.colorScheme.onSurface)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        TermLine("WebSocket-шлюз Telegram:")
-                        TelegramDc.wsRedirect.entries.groupBy({ it.value }, { it.key }).forEach { (ip, dcs) ->
-                            val label = "DC${dcs.sorted().joinToString(", DC")}"
-                            TermLine("  ${label.padEnd(10)}$ip", color = MaterialTheme.colorScheme.onSurface)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        TermLine("Узлы Cloudflare (маскировка):")
-                        CLOUDFLARE_ANYCAST.forEach { ip ->
-                            TermLine("  $ip", color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-
-                TermLine(
-                    if (running) {
-                        "Прокси запущен: чтобы адреса заработали, остановите его и запустите снова."
-                    } else {
-                        "Адреса применятся при следующем запуске прокси."
-                    }
-                )
-                TermLine(
-                    "gw: шлюз Telegram (WebSocket), cf: узел Cloudflare. Тип выбирается переключателем выше."
-                )
-                note?.let { (text, isError) ->
-                    Spacer(Modifier.height(4.dp))
-                    TermLine(
-                        text,
-                        color = if (isError) MaterialTheme.colorScheme.error else primary,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                    )
-                }
-            }
-
-            // Строка ввода внизу поля, как приглашение терминала.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (kind == IpKind.Gateway) "gw› " else "cf› ",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 14.sp,
-                    color = primary,
-                    modifier = Modifier.clearAndSetSemantics { }
-                )
-                BasicTextField(
-                    value = input,
-                    onValueChange = { value ->
-                        input = value.filter { it.isDigit() || it == '.' }.take(15)
-                        note = null
-                    },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(primary),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Decimal,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = "Строка ввода IP-адреса" },
-                    decorationBox = { inner ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (input.isEmpty()) {
-                                Text(
-                                    "введите IP, например 104.19.0.1",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 14.sp,
-                                    color = dim.copy(alpha = 0.6f),
-                                    modifier = Modifier.clearAndSetSemantics { }
-                                )
-                            }
-                            inner()
-                        }
-                    }
-                )
-                TextButton(
-                    onClick = { submit() },
-                    modifier = Modifier.semantics { contentDescription = "Добавить адрес" }
-                ) {
-                    Text("↵", fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics { })
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WorkerSetupScreen(
-    onApply: (String) -> Unit,
-    onOpenCloudflare: () -> Unit,
-    onBack: () -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var token by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("tgws-proxy") }
-    var subdomain by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<String?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    val lines = remember { mutableStateListOf<String>() }
-
-    fun start() {
-        if (busy) return
-        busy = true
-        result = null
-        failure = null
-        lines.clear()
-        scope.launch {
-            try {
-                val address = WorkerSetup.run(context, token.trim(), name.trim(), subdomain.trim()) { line ->
-                    lines.add(line)
-                }
-                result = address
-                token = ""
-                onApply(address)
-            } catch (e: WorkerSetup.SetupException) {
-                failure = e.message
-            } catch (_: java.io.IOException) {
-                failure = "Нет связи с Cloudflare. Проверьте интернет и повторите."
-            } catch (e: Exception) {
-                failure = "${e.javaClass.simpleName}: ${e.message ?: "без описания"}"
-            }
-            busy = false
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.semantics { contentDescription = "Назад" }
-            ) { Text("← Назад", modifier = Modifier.clearAndSetSemantics { }) }
-            Text(
-                "Создание Worker",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() }
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text(
-                "1. Войдите на dash.cloudflare.com (нужна только почта, карта не нужна).\n" +
-                    "2. Откройте My Profile → API Tokens → Create Token (кнопка ниже откроет эту страницу).\n" +
-                    "3. Выберите шаблон «Edit Cloudflare Workers», нажмите Continue to summary, " +
-                    "затем Create Token.\n" +
-                    "4. Скопируйте токен и вставьте его ниже. Приложение отправляет его только в " +
-                    "Cloudflare и нигде не сохраняет. После создания Worker токен можно удалить на той же странице.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            OutlinedButton(onClick = onOpenCloudflare, modifier = Modifier.fillMaxWidth()) {
-                Text("Открыть страницу токенов Cloudflare")
-            }
-
-            OutlinedTextField(
-                value = token,
-                onValueChange = { token = it.trim() },
-                label = { Text("API-токен Cloudflare") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = name,
-                onValueChange = { value ->
-                    name = value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.take(54)
-                },
-                label = { Text("Имя Worker") },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = subdomain,
-                onValueChange = { value ->
-                    subdomain = value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.take(54)
-                },
-                label = { Text("Поддомен workers.dev (необязательно)") },
-                supportingText = {
-                    Text("Нужен только для нового аккаунта. Если адрес workers.dev уже есть, оставьте пустым.")
-                },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Button(
-                onClick = { start() },
-                enabled = !busy && token.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (busy) "Создаю…" else "Создать Worker")
-            }
-
-            if (lines.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    lines.forEach { line -> TermLine(line) }
-                }
-            }
-            result?.let { address ->
-                Text(
-                    "Готово. Адрес $address записан в поле «Свой Cloudflare Worker» на главном экране.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                )
-            }
-            failure?.let { message ->
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                )
             }
         }
     }

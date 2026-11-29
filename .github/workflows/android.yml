@@ -6,7 +6,6 @@ on:
     paths:
       - 'android/**'
       - 'tools/**'
-      - 'docs/**'
       - '.github/workflows/android.yml'
   pull_request:
   workflow_dispatch:
