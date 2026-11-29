@@ -1027,40 +1027,6 @@ private fun Screen(
             )
         }
 
-        OutlinedTextField(
-            value = workerDomain,
-            onValueChange = { value ->
-                workerDomain = value.trim()
-                prefs.edit().putString("worker", workerDomain).apply()
-            },
-            label = { Text("Свой Cloudflare Worker") },
-            placeholder = { Text("myproxy.workers.dev") },
-            supportingText = {
-                Text("Необязательно. Свой адрес обходит блокировку общих доменов.")
-            },
-            singleLine = true,
-            enabled = !running,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(
-                onClick = {
-                    openUrl("https://github.com/Njambo/TgWsProxy-for-phone#свой-cloudflare-worker")
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Как создать Worker", textAlign = TextAlign.Center)
-            }
-            TextButton(
-                onClick = { screen = AppScreen.WorkerSetup },
-                enabled = !running,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Создать автоматически", textAlign = TextAlign.Center)
-            }
-        }
-
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (running) {
                 Button(
@@ -1109,12 +1075,6 @@ private fun Screen(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(if (logs.isEmpty()) "Журнал" else "Журнал · ${logs.size}")
-            }
-            OutlinedButton(
-                onClick = { screen = AppScreen.Terminal },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Терминал")
             }
         }
 
@@ -2055,7 +2015,7 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
                 },
                 label = { Text("Свои домены Cloudflare (через запятую)") },
                 supportingText = {
-                    Text("Необязательно. Поле «Свой Cloudflare Worker» на главном экране тоже передаётся этому движку.")
+                    Text("Необязательно. Адреса через запятую.")
                 },
                 modifier = Modifier.fillMaxWidth()
             )
