@@ -31,7 +31,7 @@ object ProxyRuntime {
     @Synchronized
     fun log(line: String) {
         val stamp = timeFormat.format(LocalTime.now())
-        logs.value = (logs.value + "[$stamp] $line").takeLast(500)
+        logs.value = (logs.value + "[$stamp] ${SecretMask.mask(line)}").takeLast(500)
     }
 
     @Synchronized

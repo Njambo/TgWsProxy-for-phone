@@ -492,7 +492,7 @@ private fun Screen(
         val editor = prefs.edit().putString("secret", secretHex)
         portText.toIntOrNull()?.let { editor.putInt("port", it) }
         editor.apply()
-        clipboard.setPrimaryClip(ClipData.newPlainText("tgws-settings", SettingsBackup.export(prefs)))
+        clipboard.setSensitiveText("tgws-settings", SettingsBackup.export(prefs))
         Toast.makeText(context, "Настройки скопированы", Toast.LENGTH_SHORT).show()
     }
 
@@ -518,7 +518,7 @@ private fun Screen(
 
     fun copyLink() {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText("tg://proxy", proxyLink()))
+        clipboard.setSensitiveText("tg://proxy", proxyLink())
         Toast.makeText(context, "Ссылка скопирована", Toast.LENGTH_SHORT).show()
     }
 
@@ -717,6 +717,13 @@ private fun Screen(
                 downloadProgress = null
                 updateInfo = null
                 Updater.install(context, file)
+            } catch (e: UpdateVerificationException) {
+                downloadProgress = null
+                Toast.makeText(
+                    context,
+                    "${e.message}. Установка отменена. Скачайте обновление вручную по ссылке.",
+                    Toast.LENGTH_LONG
+                ).show()
             } catch (e: Exception) {
                 downloadProgress = null
                 Toast.makeText(

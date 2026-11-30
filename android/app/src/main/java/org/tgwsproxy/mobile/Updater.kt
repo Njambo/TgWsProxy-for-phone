@@ -2,7 +2,10 @@ package org.tgwsproxy.mobile
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.text.Html
 import android.util.Xml
@@ -15,7 +18,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import org.xmlpull.v1.XmlPullParser
+
+/** Скачанное обновление не прошло проверку: его нельзя устанавливать. */
+class UpdateVerificationException(message: String) : IOException(message)
 
 sealed interface UpdateCheck {
     data object UpToDate : UpdateCheck
@@ -151,7 +158,11 @@ object Updater {
         return result
     }
 
-    /** Скачивает APK во внутренний кэш приложения. onProgress получает 0..100. */
+    /**
+     * Скачивает APK во внутренний кэш и проверяет его перед установкой: сверяет SHA-256 с
+     * опубликованной рядом контрольной суммой и убеждается, что подпись та же, что у
+     * установленного приложения. Любая неудача: файл удаляется и бросается исключение.
+     */
     suspend fun download(
         context: Context,
         url: String,
@@ -162,6 +173,7 @@ object Updater {
             listFiles()?.forEach { it.delete() }
         }
         val file = File(dir, "update.apk")
+        val digest = MessageDigest.getInstance("SHA-256")
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 15_000
@@ -178,6 +190,7 @@ object Updater {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
                         done += n
                         if (total > 0) {
                             val percent = (done * 100 / total).toInt()
@@ -190,10 +203,73 @@ object Updater {
                 }
             }
             if (total > 0 && done != total) throw IOException("Файл скачан не полностью")
-            file
+        } catch (e: Exception) {
+            file.delete()
+            throw e
         } finally {
             conn.disconnect()
         }
+
+        try {
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!actual.equals(fetchChecksum("$url.sha256"), ignoreCase = true)) {
+                throw UpdateVerificationException("Контрольная сумма обновления не совпала")
+            }
+            if (!signedWithOurKey(context, file)) {
+                throw UpdateVerificationException(
+                    "Подпись обновления не совпадает с подписью установленного приложения"
+                )
+            }
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+        file
+    }
+
+    private fun fetchChecksum(url: String): String {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 10_000
+            when (val code = conn.responseCode) {
+                200 -> Unit
+                404 -> throw UpdateVerificationException("Для этого обновления не опубликована контрольная сумма")
+                else -> throw IOException("Контрольная сумма: HTTP $code")
+            }
+            val text = conn.inputStream.bufferedReader().use { it.readText() }.take(512)
+            return Regex("[0-9a-fA-F]{64}").find(text)?.value
+                ?: throw UpdateVerificationException("Файл контрольной суммы повреждён")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** true, если пакет в файле имеет то же имя и ту же подпись, что установленное приложение. */
+    private fun signedWithOurKey(context: Context, apk: File): Boolean {
+        val pm = context.packageManager
+        @Suppress("DEPRECATION")
+        val flags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        @Suppress("DEPRECATION")
+        val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags) ?: return false
+        if (archive.packageName != context.packageName) return false
+        @Suppress("DEPRECATION")
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        val theirs = signerHashes(archive)
+        return theirs.isNotEmpty() && theirs == signerHashes(installed)
+    }
+
+    private fun signerHashes(info: PackageInfo): Set<String> {
+        @Suppress("DEPRECATION")
+        val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
+        return signatures.orEmpty().map { signature ->
+            MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     fun canInstall(context: Context): Boolean =

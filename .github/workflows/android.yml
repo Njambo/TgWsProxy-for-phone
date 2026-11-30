@@ -10,12 +10,17 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Сборка идёт без права записи: ей не нужно ничего менять в репозитории.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version_code: ${{ steps.version.outputs.code }}
+      version_name: ${{ steps.name.outputs.name }}
+      signed: ${{ steps.keystore.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,17 +43,24 @@ jobs:
           python3 tools/verify_crypto.py
 
       - name: Version code
-        run: echo "VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+        id: version
+        run: |
+          code=$((100 + GITHUB_RUN_NUMBER))
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
 
       - name: Decode keystore
+        id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::KEYSTORE_BASE64 не задан: APK подписан временным debug-ключом, обновление поверх установленного приложения не встанет"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::KEYSTORE_BASE64 не задан: APK подписан временным debug-ключом. Такая сборка не публикуется."
           fi
 
       - name: Build release APK
@@ -60,25 +72,46 @@ jobs:
         run: gradle assembleRelease -PciBuild=${{ env.VERSION_CODE }} --no-daemon --stacktrace
 
       - name: Version name
+        id: name
         run: |
           name=$(jq -r '.elements[0].versionName // empty' android/app/build/outputs/apk/release/output-metadata.json 2>/dev/null || true)
-          echo "VERSION_NAME=${name:-$VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "name=${name:-$VERSION_CODE}" >> "$GITHUB_OUTPUT"
 
-      - name: Name the APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk "tgws-mobile-${{ env.VERSION_CODE }}.apk"
+      - name: Name the APK and write its checksum
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "tgws-mobile-${VERSION_CODE}.apk"
+          sha256sum "tgws-mobile-${VERSION_CODE}.apk" > "tgws-mobile-${VERSION_CODE}.apk.sha256"
+          cat "tgws-mobile-${VERSION_CODE}.apk.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
           name: tgws-mobile-release
-          path: tgws-mobile-${{ env.VERSION_CODE }}.apk
+          path: |
+            tgws-mobile-${{ env.VERSION_CODE }}.apk
+            tgws-mobile-${{ env.VERSION_CODE }}.apk.sha256
           if-no-files-found: error
 
+  # Запись в репозиторий разрешена только этому заданию и только для сборок из main,
+  # подписанных настоящим ключом. Сборочное задание выше токена с записью не получает.
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tgws-mobile-release
+
       - name: Publish GitHub Release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ env.VERSION_CODE }}
-          name: Версия ${{ env.VERSION_NAME }}
+          tag_name: build-${{ needs.build.outputs.version_code }}
+          target_commitish: ${{ github.sha }}
+          name: Версия ${{ needs.build.outputs.version_name }}
           body: ${{ github.event.head_commit.message }}
-          files: tgws-mobile-${{ env.VERSION_CODE }}.apk
+          files: |
+            tgws-mobile-${{ needs.build.outputs.version_code }}.apk
+            tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256
           make_latest: true

@@ -11,3 +11,11 @@ android/local.properties
 *.apk
 *.aab
 .DS_Store
+
+
+# Ключи подписи и пароли: никогда не коммитить
+*.jks
+*.keystore
+*.p12
+password.txt
+key-code.txt

@@ -6,6 +6,7 @@
 """
 import asyncio
 import logging
+import re
 import threading
 
 from proxy import tg_ws_proxy as core
@@ -18,6 +19,14 @@ _loop = None
 _stop = None
 
 
+# Секрет прокси не должен попадать в журнал приложения (его можно скопировать и показать другим).
+_SECRET = re.compile(r"(?i)(secret\s*[=:]\s*)(?:dd|ee)?[0-9a-f]{32,}")
+
+
+def _mask(text):
+    return _SECRET.sub(lambda m: m.group(1) + "****", text)
+
+
 class _SinkHandler(logging.Handler):
     def __init__(self, sink):
         super().__init__()
@@ -25,7 +34,7 @@ class _SinkHandler(logging.Handler):
 
     def emit(self, record):
         try:
-            self._sink.log(self.format(record))
+            self._sink.log(_mask(self.format(record)))
         except Exception:
             pass
 

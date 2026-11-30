@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Обновления действий GitHub Actions и зависимостей Gradle приходят отдельными запросами:
+  # их можно просмотреть и проверить сборкой до принятия.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    schedule:
+      interval: "weekly"
