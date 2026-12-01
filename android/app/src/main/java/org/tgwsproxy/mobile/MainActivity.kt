@@ -120,6 +120,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Handler
+import android.os.Looper
 import org.tgwsproxy.mobile.core.RouteProbe
 import java.util.Locale
 
@@ -581,6 +587,8 @@ private fun Screen(
     var downloadProgress by remember { mutableStateOf<Int?>(null) }
     var checkingUpdates by remember { mutableStateOf(false) }
     var profileName by remember { mutableStateOf(prefs.getString("profile_name", "") ?: "") }
+    val vpnActive = rememberVpnActive()
+    var vpnHintHidden by remember { mutableStateOf(prefs.getBoolean("vpn_hint_hidden", false)) }
     var accountName by remember { mutableStateOf(prefs.getString("account_name", "") ?: "") }
     var accountEmail by remember { mutableStateOf(prefs.getString("account_email", "") ?: "") }
     var accountPhoto by remember { mutableStateOf(prefs.getString("account_photo", "") ?: "") }
@@ -947,6 +955,15 @@ private fun Screen(
         )
 
         StatusCard(status, route)
+
+        if (vpnActive && !vpnHintHidden) {
+            VpnHint(
+                onHide = {
+                    vpnHintHidden = true
+                    prefs.edit().putBoolean("vpn_hint_hidden", true).apply()
+                }
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2132,6 +2149,77 @@ private fun LogScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/** true, пока в системе включён VPN: следим за изменением на лету. */
+@Composable
+private fun rememberVpnActive(): Boolean {
+    val context = LocalContext.current
+    val manager = remember { context.getSystemService(ConnectivityManager::class.java) }
+    var active by remember { mutableStateOf(false) }
+    DisposableEffect(manager) {
+        if (manager == null) return@DisposableEffect onDispose { }
+        val networks = mutableSetOf<Network>()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                networks.add(network)
+                active = networks.isNotEmpty()
+            }
+
+            override fun onLost(network: Network) {
+                networks.remove(network)
+                active = networks.isNotEmpty()
+            }
+        }
+        // По умолчанию запрос исключает VPN-сети, поэтому это условие убираем явно.
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        try {
+            manager.registerNetworkCallback(request, callback, Handler(Looper.getMainLooper()))
+        } catch (_: RuntimeException) {
+            return@DisposableEffect onDispose { }
+        }
+        onDispose {
+            try {
+                manager.unregisterNetworkCallback(callback)
+            } catch (_: RuntimeException) {
+            }
+        }
+    }
+    return active
+}
+
+/** Подсказка для тех, у кого включён VPN: как сделать так, чтобы VPN и прокси не мешали друг другу. */
+@Composable
+private fun VpnHint(onHide: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                "Обнаружен VPN",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                "Если прокси работает медленно или Telegram не подключается, добавьте " +
+                    "«TG WS Proxy Mobile» в исключения VPN (раздельное туннелирование по " +
+                    "приложениям). Тогда трафик прокси пойдёт мимо VPN, а YouTube и остальное " +
+                    "останутся под VPN: они не будут мешать друг другу.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            TextButton(onClick = onHide) { Text("Больше не показывать") }
         }
     }
 }
