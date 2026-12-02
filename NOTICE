@@ -20,3 +20,10 @@ Flowseal/tg-ws-proxy 1.12.0 (https://github.com/Flowseal/tg-ws-proxy), MIT Licen
 in android/app/src/main/python/proxy together with its license text (UPSTREAM_LICENSE.txt).
 It runs on Chaquopy (MIT License, https://github.com/chaquo/chaquopy) with the httpx[http2]
 and cryptography packages, which are installed at build time.
+
+Bypass module (optional, switchable in Menu -> Bypass): the unmodified ciadpi engine from
+hufrea/byedpi (https://github.com/hufrea/byedpi), MIT License, and hev-socks5-tunnel
+(https://github.com/heiher/hev-socks5-tunnel), MIT License, fetched and compiled by the CI
+workflow (not copied into this repository). License texts are bundled into the app's
+assets/licenses folder at build time. The Kotlin code that drives them (BypassRuntime,
+BypassVpnService) is original.

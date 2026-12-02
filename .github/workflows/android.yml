@@ -63,6 +63,60 @@ jobs:
             echo "::warning::KEYSTORE_BASE64 не задан: APK подписан временным debug-ключом. Такая сборка не публикуется."
           fi
 
+      # ---- Модуль обхода блокировок (необязательный) ----------------------------------
+      # Оба шага не останавливают сборку, если что-то не получилось: тогда приложение
+      # выходит без этого модуля, а прокси и обновления работают как раньше.
+      - name: Bypass module - hev-socks5-tunnel (AAR)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p android/app/libs android/app/src/main/assets/licenses
+          gh release download --repo heiher/hev-socks5-tunnel --pattern '*.aar' --dir android/app/libs --clobber
+          echo "hev-socks5-tunnel release used:"
+          gh release view --repo heiher/hev-socks5-tunnel --json tagName,publishedAt
+          curl -fsSL https://raw.githubusercontent.com/heiher/hev-socks5-tunnel/main/LICENSE \
+            -o android/app/src/main/assets/licenses/hev-socks5-tunnel-LICENSE.txt || true
+          ls -l android/app/libs
+
+      - name: Bypass module - ciadpi (ByeDPI)
+        continue-on-error: true
+        run: |
+          set -e
+          NDK="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "NDK: $NDK"
+          git clone --depth 1 https://github.com/hufrea/byedpi byedpi-src
+          git -C byedpi-src log -1 --format='ByeDPI commit: %H'
+          mkdir -p android/app/src/main/assets/licenses
+          cp byedpi-src/LICENSE android/app/src/main/assets/licenses/byedpi-LICENSE.txt || true
+
+          build_abi() {
+            abi="$1"
+            triple="$2"
+            for api in 26 30; do
+              make -C byedpi-src clean > /dev/null 2>&1 || true
+              if make -C byedpi-src CC="$BIN/${triple}${api}-clang" > "build-$abi-$api.log" 2>&1; then
+                if [ -f byedpi-src/ciadpi ]; then
+                  mkdir -p "android/app/src/main/jniLibs/$abi"
+                  cp byedpi-src/ciadpi "android/app/src/main/jniLibs/$abi/libciadpi.so"
+                  echo "$abi: built with API $api"
+                  return 0
+                fi
+                echo "$abi: make succeeded, but the ciadpi file was not found"
+              else
+                echo "$abi: build failed with API $api, last log lines:"
+                tail -n 25 "build-$abi-$api.log"
+              fi
+            done
+            return 1
+          }
+
+          build_abi arm64-v8a aarch64-linux-android || echo "arm64-v8a: NOT built"
+          build_abi armeabi-v7a armv7a-linux-androideabi || echo "armeabi-v7a: NOT built"
+          ls -l android/app/src/main/jniLibs/*/ || true
+
       - name: Build release APK
         working-directory: android
         env:

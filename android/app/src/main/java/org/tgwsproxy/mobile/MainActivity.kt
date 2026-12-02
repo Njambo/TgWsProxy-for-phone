@@ -126,6 +126,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
+import android.net.VpnService
 import org.tgwsproxy.mobile.core.RouteProbe
 import java.util.Locale
 
@@ -433,7 +434,7 @@ private fun rememberSystemScreenReader(): Boolean {
     return enabled
 }
 
-private enum class AppScreen { Main, Log, Settings, Themes, Dictor, Updates, Menu, Profile, Engine }
+private enum class AppScreen { Main, Log, Settings, Themes, Dictor, Updates, Menu, Profile, Engine, Bypass }
 
 @Composable
 private fun Screen(
@@ -581,7 +582,48 @@ private fun Screen(
         if (readerActive && route != null) announce("Канал: $route")
     }
 
+    val bypass by BypassRuntime.state.collectAsState()
+    var bypassArgs by remember {
+        mutableStateOf(prefs.getString("bypass_args", null)?.takeIf { it.isNotBlank() } ?: BypassRuntime.DEFAULT_ARGS)
+    }
+    var bypassApps by remember {
+        mutableStateOf(
+            (prefs.getStringSet("bypass_apps", null) ?: setOf("org.telegram.messenger")).toSet()
+        )
+    }
     val scope = rememberCoroutineScope()
+
+    val bypassPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            BypassVpnService.start(context, bypassArgs, bypassApps)
+        } else {
+            Toast.makeText(context, "Без разрешения VPN включить обход нельзя", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun toggleBypass() {
+        when (bypass.phase) {
+            BypassPhase.On, BypassPhase.Starting -> BypassVpnService.stop(context)
+            else -> {
+                val problem = BypassRuntime.missing(context)
+                if (problem != null) {
+                    BypassRuntime.set(BypassPhase.Error, "Недоступно: $problem")
+                    Toast.makeText(context, "Обход недоступен: $problem", Toast.LENGTH_LONG).show()
+                    return
+                }
+                if (bypassApps.isEmpty()) {
+                    Toast.makeText(context, "Выберите хотя бы одно приложение в настройках обхода", Toast.LENGTH_LONG).show()
+                    return
+                }
+                val permissionIntent = VpnService.prepare(context)
+                if (permissionIntent != null) {
+                    bypassPermission.launch(permissionIntent)
+                } else {
+                    BypassVpnService.start(context, bypassArgs, bypassApps)
+                }
+            }
+        }
+    }
     val versionName = remember { Updater.currentVersionName(context) }
     var updateInfo by remember { mutableStateOf<UpdateCheck.Available?>(null) }
     var downloadProgress by remember { mutableStateOf<Int?>(null) }
@@ -785,7 +827,7 @@ private fun Screen(
     BackHandler(enabled = screen != AppScreen.Main) {
         screen = when (screen) {
             AppScreen.Themes, AppScreen.Dictor, AppScreen.Updates, AppScreen.Engine -> AppScreen.Settings
-            AppScreen.Settings, AppScreen.Profile -> AppScreen.Menu
+            AppScreen.Settings, AppScreen.Profile, AppScreen.Bypass -> AppScreen.Menu
             else -> AppScreen.Main
         }
     }
@@ -795,6 +837,7 @@ private fun Screen(
             profileSummary = accountEmail.ifBlank { profileName.ifBlank { "Имя не задано" } },
             onOpenProfile = { screen = AppScreen.Profile },
             onOpenSettings = { screen = AppScreen.Settings },
+            onOpenBypass = { screen = AppScreen.Bypass },
             onBack = { screen = AppScreen.Main },
         )
         return
@@ -845,6 +888,30 @@ private fun Screen(
                 "Наш (Kotlin)"
             },
             onOpenEngine = { screen = AppScreen.Engine },
+            onBack = { screen = AppScreen.Menu },
+        )
+        return
+    }
+
+    if (screen == AppScreen.Bypass) {
+        BypassScreen(
+            state = bypass,
+            args = bypassArgs,
+            onArgsChange = { value ->
+                bypassArgs = value
+                prefs.edit().putString("bypass_args", value).apply()
+            },
+            onReset = {
+                bypassArgs = BypassRuntime.DEFAULT_ARGS
+                prefs.edit().putString("bypass_args", BypassRuntime.DEFAULT_ARGS).apply()
+            },
+            selected = bypassApps,
+            onToggleApp = { pkg, checked ->
+                bypassApps = if (checked) bypassApps + pkg else bypassApps - pkg
+                prefs.edit().putStringSet("bypass_apps", bypassApps).apply()
+            },
+            unavailable = BypassRuntime.missing(context),
+            onOpenDocs = { openUrl("https://github.com/hufrea/byedpi#readme") },
             onBack = { screen = AppScreen.Menu },
         )
         return
@@ -1034,6 +1101,32 @@ private fun Screen(
             Text("Скопировать tg:// ссылку")
         }
 
+        OutlinedButton(
+            onClick = { toggleBypass() },
+            enabled = bypass.phase != BypassPhase.Starting,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                when (bypass.phase) {
+                    BypassPhase.On -> "Отключить обход блокировок"
+                    BypassPhase.Starting -> "Подключение…"
+                    else -> "Включить обход блокировок"
+                }
+            )
+        }
+        if (bypass.phase != BypassPhase.Off && bypass.message.isNotEmpty()) {
+            Text(
+                bypass.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (bypass.phase == BypassPhase.Error) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = { screen = AppScreen.Log },
@@ -1172,6 +1265,7 @@ private fun MenuScreen(
     profileSummary: String,
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenBypass: () -> Unit,
     onBack: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1218,6 +1312,17 @@ private fun MenuScreen(
                     Text("Настройки")
                     Text(
                         "Темы, диктор, обновления",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text("›", fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics { })
+            }
+            OutlinedButton(onClick = onOpenBypass, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Обход блокировок")
+                    Text(
+                        "Какие приложения завернуть в обход, параметры движка",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1586,6 +1691,114 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+@Composable
+private fun BypassScreen(
+    state: BypassState,
+    args: String,
+    onArgsChange: (String) -> Unit,
+    onReset: () -> Unit,
+    selected: Set<String>,
+    onToggleApp: (String, Boolean) -> Unit,
+    unavailable: String?,
+    onOpenDocs: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(
+                onClick = onBack,
+                modifier = Modifier.semantics { contentDescription = "Назад" }
+            ) { Text("← Назад", modifier = Modifier.clearAndSetSemantics { }) }
+            Text(
+                "Обход блокировок",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() }
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                when (state.phase) {
+                    BypassPhase.On -> "Состояние: включён. ${state.message}"
+                    BypassPhase.Starting -> "Состояние: запуск…"
+                    BypassPhase.Error -> "Состояние: ошибка. ${state.message}"
+                    BypassPhase.Off -> "Состояние: выключен"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+
+            if (unavailable != null) {
+                Text(
+                    "Модуль недоступен: $unavailable. Он собирается отдельно при выпуске версии; " +
+                        "подробности смотрите в журнале сборки на GitHub.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Text(
+                "Кнопка «Включить обход блокировок» на главном экране заворачивает трафик " +
+                    "выбранных ниже приложений в локальный VPN, который меняет способ отправки " +
+                    "первых пакетов соединения (движок ByeDPI). Это не обычный VPN: трафик не " +
+                    "шифруется, IP-адрес не меняется, данные никуда не отправляются. Если сайт " +
+                    "заблокирован по IP-адресу, а не по виду трафика, это не поможет. Для " +
+                    "Telegram это может помочь открыть игры и мини-приложения, которые сами " +
+                    "подключаются к своим серверам в обход нашего MTProto-прокси. Android " +
+                    "допускает только один VPN одновременно: если у вас уже включён свой VPN, " +
+                    "этот обход работать не будет, пока вы его не отключите.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Text(
+                "Какие приложения заворачивать",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() }
+            )
+            BypassRuntime.PACKAGES.forEach { (pkg, label) ->
+                SwitchRow(label, pkg in selected) { checked -> onToggleApp(pkg, checked) }
+            }
+
+            OutlinedTextField(
+                value = args,
+                onValueChange = onArgsChange,
+                label = { Text("Параметры движка (ciadpi)") },
+                supportingText = {
+                    Text("Подбираются под провайдера. Применяются при следующем включении.")
+                },
+                minLines = 2,
+                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onReset, modifier = Modifier.weight(1f)) {
+                    Text("Сбросить", textAlign = TextAlign.Center)
+                }
+                OutlinedButton(onClick = onOpenDocs, modifier = Modifier.weight(1f)) {
+                    Text("Описание параметров", textAlign = TextAlign.Center)
+                }
+            }
         }
     }
 }
@@ -2215,7 +2428,9 @@ private fun VpnHint(onHide: () -> Unit) {
                 "Если прокси работает медленно или Telegram не подключается, добавьте " +
                     "«TG WS Proxy Mobile» в исключения VPN (раздельное туннелирование по " +
                     "приложениям). Тогда трафик прокси пойдёт мимо VPN, а YouTube и остальное " +
-                    "останутся под VPN: они не будут мешать друг другу.",
+                    "останутся под VPN: они не будут мешать друг другу. Если из-за блокировки по " +
+                    "протоколу (не по IP-адресу) не открываются игры или мини-приложения внутри " +
+                    "Telegram, попробуйте кнопку «Включить обход блокировок» вместо VPN.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )

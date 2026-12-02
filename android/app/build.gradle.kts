@@ -23,9 +23,18 @@ android {
         versionName = if (ciBuild != null) "$versionBase.${ciBuild - codeOffset}" else "$versionBase.0"
         buildConfigField("String", "VERSION_BASE", "\"$versionBase\"")
         buildConfigField("int", "CODE_OFFSET", "$codeOffset")
-        // Python встраивается как нативный компонент, поэтому набор ABI нужно указать явно.
+        // Python и движок обхода (ciadpi) встраиваются как нативные компоненты,
+        // поэтому набор ABI нужно указать явно.
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    // Движок обхода запускается как отдельный процесс из папки нативных библиотек,
+    // поэтому их нужно распаковывать при установке.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
