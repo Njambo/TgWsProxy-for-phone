@@ -17,7 +17,9 @@ data class BypassState(val phase: BypassPhase = BypassPhase.Off, val message: St
  */
 object BypassRuntime {
     /** Параметры движка по умолчанию; подбираются под провайдера на экране «Обход блокировок». */
-    const val DEFAULT_ARGS = "--no-udp --disorder 1 --auto=torst --timeout 3 --tlsrec 1+s"
+    // Образец параметров из собственной конфигурации проекта
+    // (dist/linux/byedpi.conf в hufrea/byedpi), а не придуман нами.
+    const val DEFAULT_ARGS = "--split 1 --disorder 3+s --mod-http=h,d --auto=torst --tlsrec 1+s"
 
     /** Порт локального SOCKS5-сервера движка (слушает только 127.0.0.1). */
     const val SOCKS_PORT = 10800
