@@ -51,26 +51,8 @@ class ProxyService : Service() {
         ProxyRuntime.setRoute(null)
         ProxyRuntime.setStatus(ProxyStatus.Running(port))
 
-        val prefs = getSharedPreferences("proxy", Context.MODE_PRIVATE)
-        if (prefs.getString("engine", "python") == "python") {
-            startPython(port, secretHex, prefs)
-            return START_NOT_STICKY
-        }
-
-        val instance = ProxyServer(
-            port = port,
-            secret = hexToBytes(secretHex),
-            onRoute = { route -> ProxyRuntime.setRoute(route) },
-        ) { line -> ProxyRuntime.log(line) }
-        server = instance
-        try {
-            instance.start()
-        } catch (exception: Exception) {
-            ProxyRuntime.log("Не удалось запустить: ${exception.message}")
-            ProxyRuntime.setStatus(ProxyStatus.Stopped)
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        // Движок на Kotlin скрыт из настроек: прокси всегда работает на оригинальном Python-движке.
+        startPython(port, secretHex, getSharedPreferences("proxy", Context.MODE_PRIVATE))
         return START_NOT_STICKY
     }
 

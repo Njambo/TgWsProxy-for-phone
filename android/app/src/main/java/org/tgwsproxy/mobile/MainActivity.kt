@@ -729,11 +729,7 @@ private fun Screen(
             dictorSummary = "${readerMode.label()} · " +
                 if (narratorSettings.source == NarratorSource.App) "голос приложения" else "через TalkBack",
             onOpenDictor = { screen = AppScreen.Dictor },
-            engineSummary = if (prefs.getString("engine", "python") == "native") {
-                "Наш (Kotlin)"
-            } else {
-                "Оригинальный (Python)"
-            },
+            engineSummary = "Оригинальный (Python)",
             onOpenEngine = { screen = AppScreen.Engine },
             onBack = { screen = AppScreen.Menu },
         )
@@ -1122,7 +1118,6 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 /** Выбор движка прокси и настройки оригинального движка (Python, как на компьютере). */
 @Composable
 private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () -> Unit) {
-    var engine by remember { mutableStateOf(prefs.getString("engine", "python") ?: "python") }
     var pool by remember { mutableStateOf(prefs.getInt("py_pool", 4).toString()) }
     var buf by remember { mutableStateOf(prefs.getInt("py_buf", 256).toString()) }
     var domains by remember { mutableStateOf(prefs.getString("py_domains", "") ?: "") }
@@ -1159,25 +1154,11 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            OptionSelector(
-                title = "Движок",
-                options = listOf("native" to "Наш (Kotlin)", "python" to "Оригинальный (Python)"),
-                current = engine,
-                onChange = {
-                    engine = it
-                    prefs.edit().putString("engine", it).apply()
-                },
-            )
             Text(
-                if (engine == "python") {
-                    "Оригинальный TG WS Proxy 1.12.0, как на компьютере: пул соединений, HTTP/2 для " +
-                        "фото и видео через Cloudflare, автообновление списка доменов. Работает на " +
-                        "встроенном Python: запускается на пару секунд дольше и занимает больше " +
-                        "места и памяти. Свои IP-адреса из «Терминала» ему не передаются."
-                } else {
-                    "Наш движок на Kotlin: небольшой размер, быстрый запуск, свои IP-адреса " +
-                        "в «Терминале»."
-                },
+                "Оригинальный TG WS Proxy 1.12.0, как на компьютере: пул соединений, HTTP/2 для " +
+                    "фото и видео через Cloudflare, автообновление списка доменов. Работает на " +
+                    "встроенном Python: запускается на пару секунд дольше и занимает больше " +
+                    "места и памяти.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
