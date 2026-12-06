@@ -37,6 +37,11 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Protocol self-check
+        run: |
+          python3 -m pip install --quiet cryptography
+          python3 tools/verify_crypto.py
+
       - name: Version code
         id: version
         run: |

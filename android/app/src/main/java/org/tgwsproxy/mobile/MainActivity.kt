@@ -22,6 +22,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import org.tgwsproxy.mobile.core.RouteProbe
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -577,6 +578,16 @@ private fun Screen(
         }
     }
 
+    fun runProbe() {
+        ProxyRuntime.log("— проверка соединения —")
+        RouteProbe.launch(
+            hexToBytes(secretHex),
+            emptyList(),
+            log = { line -> ProxyRuntime.log(line) },
+        )
+        screen = AppScreen.Log
+    }
+
     fun loadNotes() {
         if (releaseNotes != null || notesLoading) return
         notesLoading = true
@@ -718,7 +729,11 @@ private fun Screen(
             dictorSummary = "${readerMode.label()} · " +
                 if (narratorSettings.source == NarratorSource.App) "голос приложения" else "через TalkBack",
             onOpenDictor = { screen = AppScreen.Dictor },
-            engineSummary = "Оригинальный TG WS Proxy 1.12.0",
+            engineSummary = if (prefs.getString("engine", "python") == "native") {
+                "Наш (Kotlin)"
+            } else {
+                "Оригинальный (Python)"
+            },
             onOpenEngine = { screen = AppScreen.Engine },
             onBack = { screen = AppScreen.Menu },
         )
@@ -776,6 +791,7 @@ private fun Screen(
         LogScreen(
             logCount = logs.size,
             onBack = { screen = AppScreen.Main },
+            onProbe = { runProbe() },
             onCopy = { copyLogs() },
             onClear = { ProxyRuntime.clearLogs() },
         )
@@ -1106,6 +1122,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 /** Выбор движка прокси и настройки оригинального движка (Python, как на компьютере). */
 @Composable
 private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () -> Unit) {
+    var engine by remember { mutableStateOf(prefs.getString("engine", "python") ?: "python") }
     var pool by remember { mutableStateOf(prefs.getInt("py_pool", 4).toString()) }
     var buf by remember { mutableStateOf(prefs.getInt("py_buf", 256).toString()) }
     var domains by remember { mutableStateOf(prefs.getString("py_domains", "") ?: "") }
@@ -1142,17 +1159,31 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            OptionSelector(
+                title = "Движок",
+                options = listOf("native" to "Наш (Kotlin)", "python" to "Оригинальный (Python)"),
+                current = engine,
+                onChange = {
+                    engine = it
+                    prefs.edit().putString("engine", it).apply()
+                },
+            )
             Text(
-                "Оригинальный TG WS Proxy 1.12.0, как на компьютере: пул соединений, HTTP/2 для " +
-                    "фото и видео через Cloudflare, автообновление списка доменов. Работает на " +
-                    "встроенном Python: запускается на пару секунд дольше и занимает больше " +
-                    "места и памяти.",
+                if (engine == "python") {
+                    "Оригинальный TG WS Proxy 1.12.0, как на компьютере: пул соединений, HTTP/2 для " +
+                        "фото и видео через Cloudflare, автообновление списка доменов. Работает на " +
+                        "встроенном Python: запускается на пару секунд дольше и занимает больше " +
+                        "места и памяти. Свои IP-адреса из «Терминала» ему не передаются."
+                } else {
+                    "Наш движок на Kotlin: небольшой размер, быстрый запуск, свои IP-адреса " +
+                        "в «Терминале»."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (running) {
                 Text(
-                    "Прокси запущен: изменения применятся после остановки и нового запуска.",
+                    "Прокси запущен: переключение и настройки применятся после остановки и нового запуска.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1695,6 +1726,7 @@ private fun LogActionButton(
 private fun LogScreen(
     logCount: Int,
     onBack: () -> Unit,
+    onProbe: () -> Unit,
     onCopy: () -> Unit,
     onClear: () -> Unit,
 ) {
@@ -1737,6 +1769,7 @@ private fun LogScreen(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            LogActionButton("Проверить связь", onProbe, Modifier.weight(1f))
             LogActionButton("Копировать", onCopy, Modifier.weight(1f))
             LogActionButton("Очистить", onClear, Modifier.weight(1f))
         }

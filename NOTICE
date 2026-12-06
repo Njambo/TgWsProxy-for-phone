@@ -1,6 +1,18 @@
 TG WS Proxy Mobile
 
-This project bundles, without modification, the `proxy/` package of:
+This project contains two proxy engines:
+
+1. A Kotlin implementation (org/tgwsproxy/mobile/core) of the approach of:
+
+  Flowseal/tg-ws-proxy - https://github.com/Flowseal/tg-ws-proxy
+  Copyright (c) Flowseal and contributors
+  Licensed under the MIT License.
+
+  No Python source code from that project is included in the Kotlin engine. The protocol
+  constants and the re-encryption scheme follow the publicly documented MTProto
+  obfuscated2 transport and the reference implementation above.
+
+2. The default engine bundles, without modification, the `proxy/` package of:
 
   Flowseal/tg-ws-proxy 1.12.0 - https://github.com/Flowseal/tg-ws-proxy
   Copyright (c) Flowseal and contributors
