@@ -109,13 +109,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
@@ -432,7 +425,7 @@ private fun rememberSystemScreenReader(): Boolean {
     return enabled
 }
 
-private enum class AppScreen { Main, Log, Settings, Themes, Dictor, Updates, Menu, Profile, Engine }
+private enum class AppScreen { Main, Log, Settings, Themes, Dictor, Updates, Menu, Engine }
 
 @Composable
 private fun Screen(
@@ -490,31 +483,6 @@ private fun Screen(
     }
 
     fun stopProxy() = ProxyService.stop(context)
-
-    fun copySettings() {
-        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-        // Несохранённые правки порта и секрета тоже попадают в копию.
-        val editor = prefs.edit().putString("secret", secretHex)
-        portText.toIntOrNull()?.let { editor.putInt("port", it) }
-        editor.apply()
-        clipboard.setSensitiveText("tgws-settings", SettingsBackup.export(prefs))
-        Toast.makeText(context, "Настройки скопированы", Toast.LENGTH_SHORT).show()
-    }
-
-    fun pasteSettings() {
-        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-        val text = clipboard.primaryClip
-            ?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-        try {
-            val applied = SettingsBackup.import(prefs, text)
-            Toast.makeText(context, "Настройки применены: $applied", Toast.LENGTH_SHORT).show()
-            // Экран заново читает все настройки из хранилища.
-            (context as? android.app.Activity)?.recreate()
-        } catch (e: IllegalArgumentException) {
-            Toast.makeText(context, e.message, Toast.LENGTH_LONG).show()
-        }
-    }
 
     fun proxyLink(): String {
         val port = (status as? ProxyStatus.Running)?.port ?: (portText.toIntOrNull() ?: 1443)
@@ -577,14 +545,8 @@ private fun Screen(
     var updateInfo by remember { mutableStateOf<UpdateCheck.Available?>(null) }
     var downloadProgress by remember { mutableStateOf<Int?>(null) }
     var checkingUpdates by remember { mutableStateOf(false) }
-    var profileName by remember { mutableStateOf(prefs.getString("profile_name", "") ?: "") }
     val vpnActive = rememberVpnActive()
     var vpnHintHidden by remember { mutableStateOf(prefs.getBoolean("vpn_hint_hidden", false)) }
-    var accountName by remember { mutableStateOf(prefs.getString("account_name", "") ?: "") }
-    var accountEmail by remember { mutableStateOf(prefs.getString("account_email", "") ?: "") }
-    var accountPhoto by remember { mutableStateOf(prefs.getString("account_photo", "") ?: "") }
-    var signingIn by remember { mutableStateOf(false) }
-    var authMessage by remember { mutableStateOf<String?>(null) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var releaseNotes by remember { mutableStateOf<List<ReleaseNote>?>(null) }
     var notesLoading by remember { mutableStateOf(false) }
@@ -613,50 +575,6 @@ private fun Screen(
         } catch (_: Exception) {
             openAccessibilitySettings()
         }
-    }
-
-    fun signInWithGoogle() {
-        val activity = context as? android.app.Activity ?: return
-        if (signingIn) return
-        signingIn = true
-        authMessage = null
-        scope.launch {
-            try {
-                val account = GoogleAuth.signIn(activity, context.getString(R.string.google_web_client_id))
-                accountName = account.name
-                accountEmail = account.email
-                accountPhoto = account.photoUrl
-                prefs.edit()
-                    .putString("account_provider", "google")
-                    .putString("account_name", account.name)
-                    .putString("account_email", account.email)
-                    .putString("account_photo", account.photoUrl)
-                    .apply()
-                if (profileName.isBlank() && account.name.isNotBlank()) {
-                    profileName = account.name.take(30)
-                    prefs.edit().putString("profile_name", profileName).apply()
-                }
-            } catch (e: GoogleAuth.AuthException) {
-                authMessage = e.message
-            } catch (e: Exception) {
-                authMessage = "${e.javaClass.simpleName}: ${e.message ?: "без описания"}"
-            }
-            signingIn = false
-        }
-    }
-
-    fun signOutAccount() {
-        scope.launch { GoogleAuth.signOut(context) }
-        accountName = ""
-        accountEmail = ""
-        accountPhoto = ""
-        authMessage = null
-        prefs.edit()
-            .remove("account_provider")
-            .remove("account_name")
-            .remove("account_email")
-            .remove("account_photo")
-            .apply()
     }
 
     fun loadNotes() {
@@ -776,45 +694,15 @@ private fun Screen(
     BackHandler(enabled = screen != AppScreen.Main) {
         screen = when (screen) {
             AppScreen.Themes, AppScreen.Dictor, AppScreen.Updates, AppScreen.Engine -> AppScreen.Settings
-            AppScreen.Settings, AppScreen.Profile -> AppScreen.Menu
+            AppScreen.Settings -> AppScreen.Menu
             else -> AppScreen.Main
         }
     }
 
     if (screen == AppScreen.Menu) {
         MenuScreen(
-            profileSummary = accountEmail.ifBlank { profileName.ifBlank { "Имя не задано" } },
-            onOpenProfile = { screen = AppScreen.Profile },
             onOpenSettings = { screen = AppScreen.Settings },
             onBack = { screen = AppScreen.Main },
-        )
-        return
-    }
-
-    if (screen == AppScreen.Profile) {
-        ProfileScreen(
-            name = profileName,
-            onNameChange = { value ->
-                profileName = value
-                prefs.edit().putString("profile_name", value).apply()
-            },
-            facts = listOf(
-                "Версия приложения" to versionName,
-                "Адрес прокси" to "127.0.0.1:${portText.ifBlank { "1443" }}",
-                "Тема" to "${palette.label}, ${themeMode.label()}",
-            ),
-            accountName = accountName,
-            accountEmail = accountEmail,
-            accountPhoto = accountPhoto,
-            signingIn = signingIn,
-            authMessage = authMessage,
-            googleConfigured = context.getString(R.string.google_web_client_id).isNotBlank(),
-            onSignIn = { signInWithGoogle() },
-            onSignOut = { signOutAccount() },
-            canImport = !running,
-            onExport = { copySettings() },
-            onImport = { pasteSettings() },
-            onBack = { screen = AppScreen.Menu },
         )
         return
     }
@@ -1155,8 +1043,6 @@ private fun SettingsScreen(
 
 @Composable
 private fun MenuScreen(
-    profileSummary: String,
-    onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1188,17 +1074,6 @@ private fun MenuScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            OutlinedButton(onClick = onOpenProfile, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Профиль")
-                    Text(
-                        profileSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text("›", fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics { })
-            }
             OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Настройки")
@@ -1209,224 +1084,6 @@ private fun MenuScreen(
                     )
                 }
                 Text("›", fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics { })
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileScreen(
-    name: String,
-    onNameChange: (String) -> Unit,
-    facts: List<Pair<String, String>>,
-    accountName: String,
-    accountEmail: String,
-    accountPhoto: String,
-    signingIn: Boolean,
-    authMessage: String?,
-    googleConfigured: Boolean,
-    onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
-    canImport: Boolean,
-    onExport: () -> Unit,
-    onImport: () -> Unit,
-    onBack: () -> Unit,
-) {
-    var avatar by remember(accountPhoto) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(accountPhoto) {
-        avatar = if (accountPhoto.isBlank()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                try {
-                    java.net.URL(accountPhoto).openStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
-                } catch (_: Exception) {
-                    null
-                }
-            }
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.semantics { contentDescription = "Назад" }
-            ) { Text("← Назад", modifier = Modifier.clearAndSetSemantics { }) }
-            Text(
-                "Профиль",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() }
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                val photo = avatar
-                if (photo != null) {
-                    Image(
-                        bitmap = photo,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Text(
-                        (accountName.ifBlank { name }).trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                        fontSize = 32.sp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.clearAndSetSemantics { }
-                    )
-                }
-            }
-
-            if (accountEmail.isNotBlank()) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .semantics(mergeDescendants = true) { },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    if (accountName.isNotBlank()) {
-                        Text(
-                            accountName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Text(
-                        accountEmail,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "Вход выполнен через Google",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
-                    Text("Выйти")
-                }
-            } else {
-                Button(
-                    onClick = onSignIn,
-                    enabled = !signingIn,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (signingIn) "Вход…" else "Войти через Google")
-                }
-                Text(
-                    "Вход нужен для синхронизации настроек между телефонами. Приложение получает " +
-                        "только имя, почту и фото и хранит их на этом телефоне.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!googleConfigured) {
-                    Text(
-                        "Вход через Google ещё не настроен: в приложение нужно вписать Client ID (см. README).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-            authMessage?.let { message ->
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                )
-            }
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = { onNameChange(it.take(30)) },
-                label = { Text("Имя") },
-                supportingText = { Text("Хранится только на этом телефоне.") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Text(
-                "Мои данные",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { heading() }
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                facts.forEach { (title, value) ->
-                    Column(modifier = Modifier.semantics(mergeDescendants = true) { }) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(value, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-
-            Text(
-                "Резервная копия настроек",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.semantics { heading() }
-            )
-            Text(
-                "Чтобы перенести настройки на другой телефон, нажмите «Скопировать настройки», " +
-                    "отправьте текст себе (например, в «Избранное» Telegram), а на другом телефоне " +
-                    "скопируйте его и нажмите «Вставить настройки». В копии есть секрет прокси и адрес " +
-                    "вашего Worker, не отправляйте её посторонним.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onExport, modifier = Modifier.weight(1f)) {
-                    Text("Скопировать настройки", textAlign = TextAlign.Center)
-                }
-                OutlinedButton(
-                    onClick = onImport,
-                    enabled = canImport,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Вставить настройки", textAlign = TextAlign.Center)
-                }
-            }
-            if (!canImport) {
-                Text(
-                    "Чтобы вставить настройки, сначала остановите прокси.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }

@@ -8,6 +8,6 @@ This project bundles, without modification, the `proxy/` package of:
 
 It runs on Chaquopy (MIT License, https://github.com/chaquo/chaquopy) with the httpx[http2]
 and cryptography packages, which are installed at build time. The Kotlin code (service,
-user interface, backup, update and security code) is original to this project.
+user interface, update and security code) is original to this project.
 
 Optional bypass modules are no longer part of this project.
