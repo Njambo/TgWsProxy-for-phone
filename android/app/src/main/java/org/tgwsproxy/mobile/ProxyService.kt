@@ -14,15 +14,13 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import org.tgwsproxy.mobile.core.ProxyServer
 import kotlin.concurrent.thread
 
+/** Фоновый сервис прокси: запускает оригинальный TG WS Proxy (Python) и следит за ним. */
 class ProxyService : Service() {
 
-    private var server: ProxyServer? = null
-
     @Volatile
-    private var pythonRunning = false
+    private var engineRunning = false
 
     override fun onCreate() {
         super.onCreate()
@@ -39,45 +37,22 @@ class ProxyService : Service() {
 
         startForegroundCompat(port)
 
-        server?.stop()
-        server = null
-        if (pythonRunning) {
-            pythonRunning = false
+        if (engineRunning) {
+            engineRunning = false
             PythonEngine.stop()
         }
 
         ProxyRuntime.port.value = port
         ProxyRuntime.secretHex.value = secretHex
-        ProxyRuntime.setRoute(null)
         ProxyRuntime.setStatus(ProxyStatus.Running(port))
 
-        val prefs = getSharedPreferences("proxy", Context.MODE_PRIVATE)
-        if (prefs.getString("engine", "native") == "python") {
-            startPython(port, secretHex, prefs)
-            return START_NOT_STICKY
-        }
-
-        val instance = ProxyServer(
-            port = port,
-            secret = hexToBytes(secretHex),
-            onRoute = { route -> ProxyRuntime.setRoute(route) },
-        ) { line -> ProxyRuntime.log(line) }
-        server = instance
-        try {
-            instance.start()
-        } catch (exception: Exception) {
-            ProxyRuntime.log("Не удалось запустить: ${exception.message}")
-            ProxyRuntime.setStatus(ProxyStatus.Stopped)
-            stopSelf()
-            return START_NOT_STICKY
-        }
+        startEngine(port, secretHex, getSharedPreferences("proxy", Context.MODE_PRIVATE))
         return START_NOT_STICKY
     }
 
-    /** Оригинальный TG WS Proxy на встроенном Python (Настройки → Движок). */
-    private fun startPython(port: Int, secretHex: String, prefs: SharedPreferences) {
-        pythonRunning = true
-        ProxyRuntime.log("Движок: оригинальный (Python)")
+    private fun startEngine(port: Int, secretHex: String, prefs: SharedPreferences) {
+        engineRunning = true
+        ProxyRuntime.log("Движок: оригинальный TG WS Proxy 1.12.0 (Python)")
         val settings = PythonEngine.Settings(
             port = port,
             secretHex = secretHex,
@@ -93,9 +68,9 @@ class ProxyService : Service() {
         val sink = ProxyLogSink(
             onLine = { line -> ProxyRuntime.log(line) },
             onStop = { error ->
-                if (error != null) ProxyRuntime.log("Python-движок остановлен: $error")
-                if (pythonRunning) {
-                    pythonRunning = false
+                if (error != null) ProxyRuntime.log("Движок остановлен: $error")
+                if (engineRunning) {
+                    engineRunning = false
                     ProxyRuntime.setStatus(ProxyStatus.Stopped)
                     stopSelf()
                 }
@@ -105,8 +80,8 @@ class ProxyService : Service() {
             try {
                 PythonEngine.start(appContext, settings, sink)
             } catch (t: Throwable) {
-                ProxyRuntime.log("Не удалось запустить Python-движок: ${t.javaClass.simpleName}: ${t.message}")
-                pythonRunning = false
+                ProxyRuntime.log("Не удалось запустить движок: ${t.javaClass.simpleName}: ${t.message}")
+                engineRunning = false
                 ProxyRuntime.setStatus(ProxyStatus.Stopped)
                 stopSelf()
             }
@@ -114,14 +89,11 @@ class ProxyService : Service() {
     }
 
     override fun onDestroy() {
-        server?.stop()
-        server = null
-        if (pythonRunning) {
-            pythonRunning = false
+        if (engineRunning) {
+            engineRunning = false
             PythonEngine.stop()
         }
         ProxyRuntime.setStatus(ProxyStatus.Stopped)
-        ProxyRuntime.setRoute(null)
         ProxyRuntime.log("Сервис остановлен")
         super.onDestroy()
     }

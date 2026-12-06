@@ -15,7 +15,7 @@ object SettingsBackup {
     private val STRING_KEYS = listOf(
         "secret", "theme", "palette", "screen_reader",
         "narrator_source", "narrator_voice", "profile_name",
-        "engine", "py_domains",
+        "py_domains",
     )
     private val INT_RANGES = mapOf(
         "port" to 1024..65535,
@@ -64,7 +64,6 @@ object SettingsBackup {
             val clean = when (key) {
                 "secret" -> value.takeIf { it.length in 2..128 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }
                 "profile_name" -> value.take(30)
-                "engine" -> value.takeIf { it == "native" || it == "python" }
                 else -> value.takeIf { it.length <= 500 && it.none { c -> c.isISOControl() && c != '\n' } }
             }
             if (clean != null) {
