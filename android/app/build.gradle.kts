@@ -48,6 +48,14 @@ android {
         checkReleaseBuilds = false
     }
 
+    // Движок обхода (ciadpi) запускается как отдельный процесс из нативных библиотек,
+    // поэтому их нужно распаковывать при установке.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // Без постоянного ключа подпись каждый раз новая, и обновление поверх не встанет.
