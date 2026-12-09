@@ -63,6 +63,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -551,6 +552,7 @@ private fun Screen(
         mutableStateOf((prefs.getStringSet("bypass_apps", null) ?: setOf("org.telegram.messenger")).toSet())
     }
     var strategySearching by remember { mutableStateOf(false) }
+    var strategyChecking by remember { mutableStateOf(false) }
     val strategyLog = remember { mutableStateListOf<String>() }
 
     val scope = rememberCoroutineScope()
@@ -602,6 +604,24 @@ private fun Screen(
                     prefs.edit().putString("bypass_args", best).apply()
                 }
                 strategySearching = false
+            }
+        }
+    }
+
+    fun runStrategyCheck() {
+        if (strategyChecking || strategySearching || bypass.phase != BypassPhase.Off) return
+        strategyChecking = true
+        strategyLog.clear()
+        val candidate = bypassArgs
+        scope.launch(Dispatchers.IO) {
+            val passed = StrategySearch.check(context, candidate) { line ->
+                mainHandler.post { strategyLog.add(line) }
+            }
+            mainHandler.post {
+                if (passed == null) {
+                    strategyLog.add("Движок с этими параметрами не запустился — набор не принят.")
+                }
+                strategyChecking = false
             }
         }
     }
@@ -820,8 +840,10 @@ private fun Screen(
             },
             unavailable = BypassRuntime.missing(context),
             searching = strategySearching,
+            checking = strategyChecking,
             searchLog = strategyLog,
             onSearch = { runStrategySearch() },
+            onCheck = { runStrategyCheck() },
             onOpenDocs = { openUrl("https://github.com/hufrea/byedpi#readme") },
             onBack = { screen = AppScreen.Menu },
         )
@@ -1381,8 +1403,10 @@ private fun BypassScreen(
     onToggleApp: (String, Boolean) -> Unit,
     unavailable: String?,
     searching: Boolean,
+    checking: Boolean,
     searchLog: List<String>,
     onSearch: () -> Unit,
+    onCheck: () -> Unit,
     onOpenDocs: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1446,7 +1470,7 @@ private fun BypassScreen(
             )
 
             Text(
-                "Подбор стратегии для YouTube",
+                "Подбор и проверка стратегии",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { heading() }
@@ -1454,16 +1478,24 @@ private fun BypassScreen(
             Text(
                 "Приложение по очереди пробует несколько наборов параметров и проверяет, открываются " +
                     "ли сайты YouTube через движок. Лучший набор записывается в параметры ниже. " +
-                    "Перед подбором выключите обход.",
+                    "«Проверить выбранную» запускает движок с параметрами из поля ниже и пробует " +
+                    "открыть YouTube через них. Перед этим выключите обход.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             OutlinedButton(
                 onClick = onSearch,
-                enabled = !searching && state.phase == BypassPhase.Off,
+                enabled = !searching && !checking && state.phase == BypassPhase.Off,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (searching) "Подбираем…" else "Подобрать стратегию для YouTube")
+            }
+            OutlinedButton(
+                onClick = onCheck,
+                enabled = !checking && !searching && state.phase == BypassPhase.Off,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (checking) "Проверяем…" else "Проверить выбранную стратегию")
             }
             if (searchLog.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1486,6 +1518,43 @@ private fun BypassScreen(
             )
             BypassRuntime.PACKAGES.forEach { (pkg, label) ->
                 SwitchRow(label, pkg in selected) { checked -> onToggleApp(pkg, checked) }
+            }
+
+            Text(
+                "Готовые стратегии",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                "Наборы параметров из мира ByeDPI. Выберите один — он подставится в поле ниже; " +
+                    "затем нажмите «Проверить выбранную стратегию» вверху или сразу включайте обход.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            BypassPresets.ALL.forEach { preset ->
+                val chosen = args.trim() == preset.args
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = chosen, role = Role.RadioButton) { onArgsChange(preset.args) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = chosen, onClick = null)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 8.dp)
+                    ) {
+                        Text(preset.name, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            preset.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             OutlinedTextField(

@@ -9,8 +9,8 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * Подбор стратегии обхода для YouTube (по принципу ByeByeDPI): по очереди запускает движок
- * ByeDPI с разными параметрами и проверяет, открывается ли YouTube через него. Проверка идёт
+ * Подбор и проверка стратегии обхода (по принципу ByeByeDPI): поднимает движок ByeDPI
+ * с выбранными параметрами и проверяет, открывается ли YouTube через него. Проверка идёт
  * тем же путём, что и туннель: через SOCKS5 движка на 127.0.0.1, с TLS-рукопожатием к сайту.
  * Туннель при этом не нужен и не включается.
  */
@@ -42,28 +42,10 @@ object StrategySearch {
         var best: Pair<String, Int>? = null
         for ((index, args) in PRESETS.withIndex()) {
             log("${index + 1}/${PRESETS.size}: $args")
-            val command = listOf(binary.absolutePath, "-i", "127.0.0.1", "-p", TEST_PORT.toString()) +
-                args.trim().split(Regex("\\s+"))
-            val process = try {
-                ProcessBuilder(command).redirectErrorStream(true).start()
-            } catch (e: IOException) {
-                log("   не удалось запустить движок: ${e.message}")
-                continue
-            }
-            try {
-                Thread.sleep(400)
-                if (!process.isAlive) {
-                    log("   движок сразу завершился: параметры не приняты")
-                    continue
-                }
-                val passed = HOSTS.count { probe(TEST_PORT, it) }
-                log("   YouTube: открылось $passed из ${HOSTS.size}")
-                if (passed > 0 && (best == null || passed > best!!.second)) best = args to passed
-                if (passed == HOSTS.size) break
-            } finally {
-                process.destroy()
-                Thread.sleep(300)
-            }
+            val passed = startAndProbe(binary, args, TEST_PORT, log) ?: continue
+            log("   YouTube: открылось $passed из ${HOSTS.size}")
+            if (passed > 0 && (best == null || passed > best!!.second)) best = args to passed
+            if (passed == HOSTS.size) break
         }
         val result = best
         return if (result != null) {
@@ -72,6 +54,51 @@ object StrategySearch {
         } else {
             log("Ни одна стратегия не помогла. Скорее всего, блокировка по IP-адресу: нужен VPN.")
             null
+        }
+    }
+
+    /**
+     * Проверяет одну стратегию (например, выбранную вручную). Возвращает число открывшихся
+     * сайтов из [HOSTS] или null, если движок не запустился. [log] — с фонового потока.
+     */
+    fun check(context: Context, args: String, log: (String) -> Unit): Int? {
+        val binary = BypassRuntime.binary(context)
+        if (!binary.exists()) {
+            log("Движок ByeDPI не найден в этой сборке.")
+            return null
+        }
+        log("Проверяем: $args")
+        val passed = startAndProbe(binary, args, TEST_PORT, log) ?: return null
+        log("YouTube через эту стратегию: открылось $passed из ${HOSTS.size}")
+        return passed
+    }
+
+    /** Запускает движок с [args], пробует сайты, гасит движок. null — движок не стартовал. */
+    private fun startAndProbe(
+        binary: java.io.File,
+        args: String,
+        port: Int,
+        log: (String) -> Unit,
+    ): Int? {
+        val command = listOf(binary.absolutePath, "-i", "127.0.0.1", "-p", port.toString()) +
+            args.trim().split(Regex("\\s+"))
+        val process = try {
+            ProcessBuilder(command).redirectErrorStream(true).start()
+        } catch (e: IOException) {
+            log("   не удалось запустить движок: ${e.message}")
+            return null
+        }
+        return try {
+            Thread.sleep(400)
+            if (!process.isAlive) {
+                log("   движок сразу завершился: параметры не приняты")
+                null
+            } else {
+                HOSTS.count { probe(port, it) }
+            }
+        } finally {
+            process.destroy()
+            Thread.sleep(300)
         }
     }
 
