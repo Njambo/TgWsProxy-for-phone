@@ -17,8 +17,12 @@ import javax.net.ssl.SSLSocketFactory
 object StrategySearch {
     private const val TEST_PORT = 10801
 
-    /** Сайты YouTube, которые должны открыться. */
-    val HOSTS = listOf("www.youtube.com", "i.ytimg.com")
+    /**
+     * Хосты, которые должны открыться: страница YouTube, картинки и сервер видео
+     * (googlevideo). Видео идёт с отдельного семейства доменов, поэтому проверка только
+     * по странице пропускала бы блокировку именно видео.
+     */
+    val HOSTS = listOf("www.youtube.com", "i.ytimg.com", "redirector.googlevideo.com")
 
     /** Наборы параметров движка ByeDPI, от простых к сложным. */
     val PRESETS = listOf(
