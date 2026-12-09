@@ -480,6 +480,7 @@ private fun Screen(
             .putInt("port", port)
             .putString("secret", secretHex)
             .apply()
+        FeedbackSound.playStart(context)
         ProxyService.start(context, port, secretHex)
     }
 
