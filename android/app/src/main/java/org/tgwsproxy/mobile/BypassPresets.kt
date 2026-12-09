@@ -27,6 +27,14 @@ object BypassPresets {
                 "правка TLS-записи. Начинайте с него."
         ),
         BypassPreset(
+            "Как в ByeByeDPI",
+            "--disorder 1 --disorder 3+s --disorder 9+s --split 6+s --split 7+s --split 28+s " +
+                "--tlsrec 1+s --fake -1 --ttl 1 --md5sig --auto=torst",
+            "Набор, с которым приложение ByeByeDPI работает из коробки: несколько точек " +
+                "перестановки и разреза плюс поддельный пакет. Если ByeByeDPI у тебя открывает " +
+                "YouTube — начинай с этого набора."
+        ),
+        BypassPreset(
             "Мягкая: только split",
             "--split 1",
             "Делит первый пакет соединения на две части — самый щадящий приём, редко ломает сайты."

@@ -73,6 +73,7 @@ class BypassVpnService : VpnService() {
                 tunnel:
                   mtu: 8500
                   ipv4: 198.18.0.1
+                  ipv6: 'fc00::1'
                 socks5:
                   port: ${BypassRuntime.SOCKS_PORT}
                   address: 127.0.0.1
@@ -92,12 +93,16 @@ class BypassVpnService : VpnService() {
                 """.trimIndent() + "\n"
             )
 
-            // 3. VPN только для выбранных приложений.
+            // 3. VPN только для выбранных приложений. IPv6 заворачиваем тоже: видео YouTube
+            // на многих операторах идёт по IPv6, и без маршрута `::/0` оно уходило бы напрямую,
+            // мимо обхода — страница открывалась, а видео нет.
             val builder = Builder()
                 .setSession("TG WS Proxy · Обход блокировок")
                 .setMtu(8500)
                 .addAddress("198.18.0.1", 32)
                 .addRoute("0.0.0.0", 0)
+                .addAddress("fc00::1", 64)
+                .addRoute("::", 0)
                 .addDnsServer("198.18.0.2")
             for ((pkg, _) in apps) builder.addAllowedApplication(pkg)
             val pfd = builder.establish() ?: return fail("система не создала VPN (разрешение отозвано?)")
