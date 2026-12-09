@@ -426,7 +426,7 @@ private fun rememberSystemScreenReader(): Boolean {
     return enabled
 }
 
-private enum class AppScreen { Main, Log, Settings, Themes, Dictor, Updates, Menu, Engine }
+private enum class AppScreen { Main, Log, Settings, Themes, Dictor, Updates, Menu, Engine, Terminal }
 
 @Composable
 private fun Screen(
@@ -783,6 +783,11 @@ private fun Screen(
         return
     }
 
+    if (screen == AppScreen.Terminal) {
+        TerminalScreen(prefs = prefs, onBack = { screen = AppScreen.Main })
+        return
+    }
+
     if (screen == AppScreen.Log) {
         LogScreen(
             logCount = logs.size,
@@ -926,6 +931,12 @@ private fun Screen(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(if (logs.isEmpty()) "Журнал" else "Журнал · ${logs.size}")
+            }
+            OutlinedButton(
+                onClick = { screen = AppScreen.Terminal },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Терминал")
             }
         }
 
