@@ -1,6 +1,9 @@
 package org.tgwsproxy.mobile
 
 import android.content.SharedPreferences
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +36,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val DNS_KEY = "dns_server"
+const val UNLOCK_KEY = "bypass_unlocked"
+private const val UNLOCK_HASH_KEY = "unlock_hash"
+
+private fun sha256Hex(text: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(text.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 private val IPV4 = Regex("""^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$""")
 
 private val TERM_BG = Color(0xFF0C0C0C)
@@ -45,7 +55,7 @@ private val TERM_ERR = Color(0xFFE74856)
  * приложения: ничего не запускает на телефоне и не открывает доступ к системе.
  */
 @Composable
-fun TerminalScreen(prefs: SharedPreferences, onBack: () -> Unit) {
+fun TerminalScreen(prefs: SharedPreferences, onBack: () -> Unit, onUnlockChange: (Boolean) -> Unit) {
     val lines = remember { mutableStateListOf<TermLine>() }
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -63,11 +73,13 @@ fun TerminalScreen(prefs: SharedPreferences, onBack: () -> Unit) {
 
     fun execute(raw: String) {
         val text = raw.trim()
-        lines.add(TermLine("C:\\TgWsProxy>$text", prompt = true))
-        if (text.isEmpty()) return
-        val parts = text.split(Regex("\\s+"))
-        val cmd = parts[0].lowercase()
+        val parts = if (text.isEmpty()) emptyList() else text.split(Regex("\\s+"))
+        val cmd = parts.firstOrNull()?.lowercase().orEmpty()
         val arg = parts.drop(1).joinToString(" ").trim()
+        // Кодовое слово в истории экрана не показываем.
+        val echoed = if (cmd == "unlock") "unlock ********" else text
+        lines.add(TermLine("C:\\TgWsProxy>$echoed", prompt = true))
+        if (cmd.isEmpty()) return
         when (cmd) {
             "help" -> {
                 lines.add(TermLine("Команды:"))
@@ -97,6 +109,36 @@ fun TerminalScreen(prefs: SharedPreferences, onBack: () -> Unit) {
             }
             "clear" -> lines.clear()
             "exit" -> onBack()
+            "newcode" -> {
+                val stored = prefs.getString(UNLOCK_HASH_KEY, null)
+                val unlocked = prefs.getBoolean(UNLOCK_KEY, false)
+                // Создать код можно только один раз (при первом запуске) или сменить его, уже открыв режим.
+                if (stored != null && !unlocked) {
+                    lines.add(TermLine("'newcode' не является командой. Введите help.", error = true))
+                } else {
+                    val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+                    val code = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+                    prefs.edit().putString(UNLOCK_HASH_KEY, sha256Hex(code)).apply()
+                    lines.add(TermLine("Код: $code"))
+                    lines.add(TermLine("Запишите его сейчас: он показывается один раз."))
+                    lines.add(TermLine("Потом введите clear, чтобы убрать его с экрана."))
+                }
+            }
+            "unlock" -> {
+                val stored = prefs.getString(UNLOCK_HASH_KEY, null)
+                if (arg.isNotEmpty() && stored != null && sha256Hex(arg) == stored) {
+                    prefs.edit().putBoolean(UNLOCK_KEY, true).apply()
+                    onUnlockChange(true)
+                    lines.add(TermLine("Команда выполнена."))
+                } else {
+                    lines.add(TermLine("'unlock' не является командой. Введите help.", error = true))
+                }
+            }
+            "lock" -> {
+                prefs.edit().putBoolean(UNLOCK_KEY, false).apply()
+                onUnlockChange(false)
+                lines.add(TermLine("Команда выполнена."))
+            }
             else -> lines.add(TermLine("'$cmd' не является командой. Введите help.", error = true))
         }
     }
