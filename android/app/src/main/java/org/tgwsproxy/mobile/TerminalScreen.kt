@@ -93,7 +93,7 @@ fun TerminalScreen(prefs: SharedPreferences, onBack: () -> Unit, onUnlockChange:
                 lines.add(TermLine("  dns             показать сохранённый DNS-сервер"))
                 lines.add(TermLine("  dns <адрес>     сохранить DNS-сервер, например dns 1.1.1.1"))
                 lines.add(TermLine("  dns off         удалить сохранённый DNS-сервер"))
-                lines.add(TermLine("  clear           очистить экран"))
+                lines.add(TermLine("  cls             очистить экран"))
                 lines.add(TermLine("  exit            вернуться в приложение"))
             }
             "dns" -> when {
@@ -113,7 +113,7 @@ fun TerminalScreen(prefs: SharedPreferences, onBack: () -> Unit, onUnlockChange:
                 }
                 else -> lines.add(TermLine("Неверный адрес: $arg. Укажите IPv4, например dns 1.1.1.1", error = true))
             }
-            "clear" -> {
+            "cls" -> {
                 lines.clear()
                 lastCode = null
             }
@@ -131,7 +131,7 @@ fun TerminalScreen(prefs: SharedPreferences, onBack: () -> Unit, onUnlockChange:
                     lastCode = code
                     lines.add(TermLine("Код: $code"))
                     lines.add(TermLine("Запишите его сейчас: он показывается один раз."))
-                    lines.add(TermLine("Потом введите clear, чтобы убрать его с экрана."))
+                    lines.add(TermLine("Потом введите cls, чтобы убрать его с экрана."))
                 }
             }
             "unlock" -> {
