@@ -89,12 +89,12 @@ fun TerminalScreen(prefs: SharedPreferences, onBack: () -> Unit, onUnlockChange:
         when (cmd) {
             "help" -> {
                 lines.add(TermLine("Команды:"))
-                lines.add(TermLine("  help            показать эту справку"))
-                lines.add(TermLine("  dns             показать сохранённый DNS-сервер"))
-                lines.add(TermLine("  dns <адрес>     сохранить DNS-сервер, например dns 1.1.1.1"))
-                lines.add(TermLine("  dns off         удалить сохранённый DNS-сервер"))
-                lines.add(TermLine("  cls             очистить экран"))
-                lines.add(TermLine("  exit            вернуться в приложение"))
+                lines.add(TermLine("help — справка"))
+                lines.add(TermLine("dns — показать DNS"))
+                lines.add(TermLine("dns <адрес> — сохранить, напр. dns 1.1.1.1"))
+                lines.add(TermLine("dns off — удалить DNS"))
+                lines.add(TermLine("cls — очистить экран"))
+                lines.add(TermLine("exit — вернуться в приложение"))
             }
             "dns" -> when {
                 arg.isEmpty() -> {
