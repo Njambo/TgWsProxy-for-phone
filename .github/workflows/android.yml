@@ -237,29 +237,3 @@ jobs:
               -F "attachment=@$f" "$GV_API/$id/assets")
             echo "Загрузка $f: HTTP $up"
           done
-
-        if: github.server_url == 'https://github.com' && inputs.channel != 'build-only' && needs.build.outputs.signed == 'true'
-        continue-on-error: true
-        env:
-          GV_TOKEN: ${{ secrets.GVTOKEN }}
-          GV_API: https://api.gitverse.ru/repos/Njambo/TgWsProxy-for-phone/releases
-          TAG: build-${{ needs.build.outputs.version_code }}
-          VERSION_NAME: ${{ needs.build.outputs.version_name }}
-          PRE: ${{ inputs.channel != 'latest' }}
-        run: |
-          if [ -z "$GV_TOKEN" ]; then
-            echo "GVTOKEN не задан: GitVerse пропущен"
-            exit 0
-          fi
-          body=$(jq -n --arg tag "$TAG" --arg name "Версия $VERSION_NAME" \
-            --arg notes "Сборка $TAG" --argjson pre "$PRE" \
-            '{tag_name: $tag, name: $name, body: $notes, prerelease: $pre, draft: false}')
-          id=$(curl -fsS -X POST -H "Authorization: Bearer $GV_TOKEN" \
-            -H "Content-Type: application/json" -d "$body" "$GV_API" | jq -r '.id')
-          echo "Релиз GitVerse создан: $id"
-          for f in "tgws-mobile-${{ needs.build.outputs.version_code }}.apk" \
-                   "tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256"; do
-            curl -fsS -X POST -H "Authorization: Bearer $GV_TOKEN" \
-              -F "attachment=@$f" "$GV_API/$id/assets"
-            echo "Загружено: $f"
-          done
