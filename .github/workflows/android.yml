@@ -232,7 +232,7 @@ jobs:
           id=$(jq -r '.id' "$resp")
           echo "Релиз GitVerse создан: $id"
           upload() {
-            f="$1"; name=$(basename "$f")
+            f="$1"; name="${2:-$(basename "$f")}"
             for variant in form-vendor form raw-apk raw-bin; do
               case $variant in
                 form-vendor)
@@ -259,5 +259,6 @@ jobs:
             done
             return 1
           }
-          upload "tgws-mobile-${{ needs.build.outputs.version_code }}.apk" || echo "APK не загружен"
-          upload "tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256" || echo "sha256 не загружен"
+          # На GitVerse файлы получают постоянные имена (для сайта); номер версии остаётся в теге релиза.
+          upload "tgws-mobile-${{ needs.build.outputs.version_code }}.apk" "TgWsProxy-Mobile.apk" || echo "APK не загружен"
+          upload "tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256" "TgWsProxy-Mobile.apk.sha256" || echo "sha256 не загружен"
