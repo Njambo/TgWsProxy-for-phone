@@ -1,3 +1,4 @@
+# Сборка и публикация TG WS Proxy Mobile. Загрузка APK на GitVerse проверяется тремя способами.
 name: Android CI
 
 on:
