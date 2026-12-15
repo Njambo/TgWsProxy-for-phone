@@ -9,6 +9,15 @@ on:
       - '.github/workflows/android.yml'
   pull_request:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Куда публиковать сборку'
+        type: choice
+        options:
+          - build-only
+          - prerelease
+          - latest
+        default: build-only
 
 # Сборка идёт без права записи: ей не нужно ничего менять в репозитории.
 permissions:
@@ -166,7 +175,7 @@ jobs:
   # подписанных настоящим ключом. Сборочное задание выше токена с записью не получает.
   release:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.channel != 'build-only' && needs.build.outputs.signed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,4 +194,34 @@ jobs:
           files: |
             tgws-mobile-${{ needs.build.outputs.version_code }}.apk
             tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256
-          make_latest: true
+          prerelease: ${{ inputs.channel != 'latest' }}
+          make_latest: ${{ inputs.channel == 'latest' && 'true' || 'false' }}
+
+      # Запасная публикация на GitVerse. Не влияет на GitHub: при ошибке шаг пропускается.
+      # Секрет GVTOKEN задаётся в настройках репозитория на GitVerse.
+      - name: Publish to GitVerse (optional)
+        if: github.server_url == 'https://github.com' && inputs.channel != 'build-only' && needs.build.outputs.signed == 'true'
+        continue-on-error: true
+        env:
+          GV_TOKEN: ${{ secrets.GVTOKEN }}
+          GV_API: https://api.gitverse.ru/repos/Njambo/TgWsProxy-for-phone/releases
+          TAG: build-${{ needs.build.outputs.version_code }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          PRE: ${{ inputs.channel != 'latest' }}
+        run: |
+          if [ -z "$GV_TOKEN" ]; then
+            echo "GVTOKEN не задан: GitVerse пропущен"
+            exit 0
+          fi
+          body=$(jq -n --arg tag "$TAG" --arg name "Версия $VERSION_NAME" \
+            --arg notes "Сборка $TAG" --argjson pre "$PRE" \
+            '{tag_name: $tag, name: $name, body: $notes, prerelease: $pre, draft: false}')
+          id=$(curl -fsS -X POST -H "Authorization: Bearer $GV_TOKEN" \
+            -H "Content-Type: application/json" -d "$body" "$GV_API" | jq -r '.id')
+          echo "Релиз GitVerse создан: $id"
+          for f in "tgws-mobile-${{ needs.build.outputs.version_code }}.apk" \
+                   "tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256"; do
+            curl -fsS -X POST -H "Authorization: Bearer $GV_TOKEN" \
+              -F "attachment=@$f" "$GV_API/$id/assets"
+            echo "Загружено: $f"
+          done
