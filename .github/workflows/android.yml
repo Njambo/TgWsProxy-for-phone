@@ -1,3 +1,4 @@
+# Сборка и публикация TG WS Proxy Mobile. Загрузка APK на GitVerse проверяется тремя способами.
 name: Android CI
 
 on:
@@ -232,8 +233,12 @@ jobs:
           echo "Релиз GitVerse создан: $id"
           upload() {
             f="$1"; name=$(basename "$f")
-            for variant in form raw-apk raw-bin; do
+            for variant in form-vendor form raw-apk raw-bin; do
               case $variant in
+                form-vendor)
+                  code=$(curl -sS -o resp.txt -w '%{http_code}' -X POST \
+                    -H "Authorization: Bearer $GV_TOKEN" -H "Accept: $GV_TYPE" \
+                    -F "attachment=@$f" "$GV_API/$id/assets?name=$name") ;;
                 form)
                   code=$(curl -sS -o resp.txt -w '%{http_code}' -X POST \
                     -H "Authorization: Bearer $GV_TOKEN" \
