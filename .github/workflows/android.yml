@@ -230,11 +230,29 @@ jobs:
           fi
           id=$(jq -r '.id' "$resp")
           echo "Релиз GitVerse создан: $id"
-          for f in "tgws-mobile-${{ needs.build.outputs.version_code }}.apk" \
-                   "tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256"; do
-            up=$(curl -sS -o /dev/stderr -w '%{http_code}' -X POST \
-              -H "Authorization: Bearer $GV_TOKEN" \
-              -H "Content-Type: application/octet-stream" \
-              --data-binary "@$f" "$GV_API/$id/assets?name=$(basename "$f")")
-            echo "Загрузка $f: HTTP $up"
-          done
+          upload() {
+            f="$1"; name=$(basename "$f")
+            for variant in form raw-apk raw-bin; do
+              case $variant in
+                form)
+                  code=$(curl -sS -o resp.txt -w '%{http_code}' -X POST \
+                    -H "Authorization: Bearer $GV_TOKEN" \
+                    -F "attachment=@$f" "$GV_API/$id/assets?name=$name") ;;
+                raw-apk)
+                  code=$(curl -sS -o resp.txt -w '%{http_code}' -X POST \
+                    -H "Authorization: Bearer $GV_TOKEN" \
+                    -H "Content-Type: application/vnd.android.package-archive" \
+                    --data-binary "@$f" "$GV_API/$id/assets?name=$name") ;;
+                raw-bin)
+                  code=$(curl -sS -o resp.txt -w '%{http_code}' -X POST \
+                    -H "Authorization: Bearer $GV_TOKEN" \
+                    -H "Content-Type: application/octet-stream" \
+                    --data-binary "@$f" "$GV_API/$id/assets?name=$name") ;;
+              esac
+              echo "Загрузка $name, способ $variant: HTTP $code $(head -c 200 resp.txt)"
+              if [ "$code" = "200" ] || [ "$code" = "201" ]; then return 0; fi
+            done
+            return 1
+          }
+          upload "tgws-mobile-${{ needs.build.outputs.version_code }}.apk" || echo "APK не загружен"
+          upload "tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256" || echo "sha256 не загружен"
