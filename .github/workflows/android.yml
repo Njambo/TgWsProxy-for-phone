@@ -175,7 +175,7 @@ jobs:
   # подписанных настоящим ключом. Сборочное задание выше токена с записью не получает.
   release:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.channel != 'build-only' && needs.build.outputs.signed == 'true'
+    if: needs.build.outputs.signed == 'true' && ((github.event_name == 'push' && !contains(github.event.head_commit.message, '[no release]')) || (github.event_name == 'workflow_dispatch' && inputs.channel != 'build-only'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -194,20 +194,20 @@ jobs:
           files: |
             tgws-mobile-${{ needs.build.outputs.version_code }}.apk
             tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256
-          prerelease: ${{ inputs.channel != 'latest' }}
-          make_latest: ${{ inputs.channel == 'latest' && 'true' || 'false' }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.channel != 'latest' }}
+          make_latest: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'latest')) && 'true' || 'false' }}
 
       # Запасная публикация на GitVerse. Не влияет на GitHub: при ошибке шаг пропускается.
       # Секрет GVTOKEN задаётся в настройках репозитория на GitVerse.
       - name: Publish to GitVerse (optional)
-        if: github.server_url == 'https://github.com' && inputs.channel != 'build-only' && needs.build.outputs.signed == 'true'
+        if: github.server_url == 'https://github.com' && needs.build.outputs.signed == 'true' && ((github.event_name == 'push' && !contains(github.event.head_commit.message, '[no release]')) || (github.event_name == 'workflow_dispatch' && inputs.channel != 'build-only'))
         continue-on-error: true
         env:
           GV_TOKEN: ${{ secrets.GVTOKEN }}
           GV_API: https://api.gitverse.ru/repos/Njambo/TgWsProxy-for-phone/releases
           TAG: build-${{ needs.build.outputs.version_code }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
-          PRE: ${{ inputs.channel != 'latest' }}
+          PRE: ${{ github.event_name == 'workflow_dispatch' && inputs.channel != 'latest' }}
           GV_TYPE: application/vnd.gitverse.object+json;version=latest
         run: |
           if [ -z "$GV_TOKEN" ]; then
@@ -233,7 +233,8 @@ jobs:
           for f in "tgws-mobile-${{ needs.build.outputs.version_code }}.apk" \
                    "tgws-mobile-${{ needs.build.outputs.version_code }}.apk.sha256"; do
             up=$(curl -sS -o /dev/stderr -w '%{http_code}' -X POST \
-              -H "Authorization: Bearer $GV_TOKEN" -H "Accept: $GV_TYPE" \
-              -F "attachment=@$f" "$GV_API/$id/assets")
+              -H "Authorization: Bearer $GV_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$f" "$GV_API/$id/assets?name=$(basename "$f")")
             echo "Загрузка $f: HTTP $up"
           done
