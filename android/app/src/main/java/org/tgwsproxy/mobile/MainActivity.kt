@@ -1020,6 +1020,13 @@ private fun Screen(
         }
 
         OutlinedButton(
+            onClick = { openUrl("https://vk.me/club244304995") },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Техподдержка")
+        }
+
+        OutlinedButton(
             onClick = { toggleBypass() },
             enabled = bypassUnlocked && bypass.phase != BypassPhase.Starting,
             modifier = Modifier.fillMaxWidth()
