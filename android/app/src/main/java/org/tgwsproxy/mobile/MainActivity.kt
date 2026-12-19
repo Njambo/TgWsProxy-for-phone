@@ -912,6 +912,12 @@ private fun Screen(
                     .weight(1f)
                     .semantics { heading() }
             )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             TextButton(
                 onClick = { openUrl("https://vk.me/club244304995") }
             ) {
