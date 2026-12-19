@@ -609,6 +609,7 @@ private fun Screen(
 
     val versionName = remember { Updater.currentVersionName(context) }
     var updateInfo by remember { mutableStateOf<UpdateCheck.Available?>(null) }
+    var showManualLinks by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableStateOf<Int?>(null) }
     var checkingUpdates by remember { mutableStateOf(false) }
     val vpnActive = rememberVpnActive()
@@ -757,12 +758,39 @@ private fun Screen(
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { openUrl(info.pageUrl) }) { Text("Ссылка") }
+                    TextButton(onClick = { showManualLinks = true }) { Text("Вручную") }
                     TextButton(
                         onClick = { updateInfo = null },
                         enabled = downloadProgress == null
                     ) { Text("Позже") }
                 }
+            }
+        )
+    }
+
+    if (showManualLinks) {
+        AlertDialog(
+            onDismissRequest = { showManualLinks = false },
+            title = { Text("Скачать вручную") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Выберите сайт, где открыть релизы:")
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = {
+                        showManualLinks = false
+                        openUrl("https://github.com/Njambo/TgWsProxy-for-phone/releases")
+                    }) { Text("GitHub") }
+                    TextButton(onClick = {
+                        showManualLinks = false
+                        openUrl("https://gitverse.ru/Njambo/TgWsProxy-for-phone/releases")
+                    }) { Text("GitVerse") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualLinks = false }) { Text("Закрыть") }
             }
         )
     }
