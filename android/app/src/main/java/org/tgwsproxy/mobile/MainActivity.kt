@@ -912,6 +912,11 @@ private fun Screen(
                     .weight(1f)
                     .semantics { heading() }
             )
+            TextButton(
+                onClick = { openUrl("https://vk.me/club244304995") }
+            ) {
+                Text("Техподдержка", style = MaterialTheme.typography.labelLarge)
+            }
             IconButton(
                 onClick = { screen = AppScreen.Menu },
                 modifier = Modifier.semantics { contentDescription = "Меню" }
@@ -1017,13 +1022,6 @@ private fun Screen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Скопировать tg:// ссылку")
-        }
-
-        OutlinedButton(
-            onClick = { openUrl("https://vk.me/club244304995") },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Техподдержка")
         }
 
         OutlinedButton(
