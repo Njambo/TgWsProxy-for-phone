@@ -1451,16 +1451,21 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
                 "1. Зарегистрируйтесь или войдите в Cloudflare.\n" +
                     "2. Откройте Workers & Pages → Create → Worker.\n" +
                     "3. Вставьте код Worker (кнопка ниже) и нажмите Deploy.\n" +
-                    "4. Скопируйте адрес вида имя.логин.workers.dev и вставьте его в поле выше.",
+                    "4. Скопируйте адрес вида имя.логин.workers.dev и вставьте его в поле выше.\n" +
+                    "Быстрый способ: ссылка «Создать Worker автоматически» — Cloudflare сам соберёт Worker из GitHub-репозитория (нужен аккаунт GitHub).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            CloudflareLink(
+                label = "Создать Worker автоматически (GitHub)",
+                url = "https://deploy.workers.cloudflare.com/?url=https://github.com/Njambo/TgWsProxy-for-phone/tree/main/worker"
             )
             CloudflareLink(
                 label = "Регистрация в Cloudflare",
                 url = "https://dash.cloudflare.com/sign-up"
             )
             CloudflareLink(
-                label = "Создать Worker в Cloudflare",
+                label = "Создать Worker вручную в Cloudflare",
                 url = "https://dash.cloudflare.com/?to=/:account/workers-and-pages/create"
             )
             CloudflareLink(
