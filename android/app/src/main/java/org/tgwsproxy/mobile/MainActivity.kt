@@ -27,6 +27,7 @@ import org.tgwsproxy.mobile.core.RouteProbe
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,6 +98,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -1438,8 +1440,159 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+            Text(
+                "Как создать свой Worker в Cloudflare",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                "1. Зарегистрируйтесь или войдите в Cloudflare.\n" +
+                    "2. Откройте Workers & Pages → Create → Worker.\n" +
+                    "3. Вставьте код Worker (кнопка ниже) и нажмите Deploy.\n" +
+                    "4. Скопируйте адрес вида имя.логин.workers.dev и вставьте его в поле выше.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            CloudflareLink(
+                label = "Регистрация в Cloudflare",
+                url = "https://dash.cloudflare.com/sign-up"
+            )
+            CloudflareLink(
+                label = "Создать Worker в Cloudflare",
+                url = "https://dash.cloudflare.com/?to=/:account/workers-and-pages/create"
+            )
+            CloudflareLink(
+                label = "Workers в панели Cloudflare",
+                url = "https://dash.cloudflare.com/?to=/:account/workers-and-pages"
+            )
+            OutlinedButton(
+                onClick = { copyWorkerCode(LocalContext.current) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Копировать код Worker")
+            }
         }
     }
+}
+
+@Composable
+private fun CloudflareLink(label: String, url: String) {
+    val context = LocalContext.current
+    Text(
+        label,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.primary,
+        textDecoration = TextDecoration.Underline,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .padding(vertical = 6.dp)
+    )
+}
+
+private const val WORKER_CODE = """// Cloudflare Worker: проксирует WebSocket к Telegram DC по TCP.
+// Разворачивается на бесплатном *.workers.dev и указывается в приложении
+// в поле «Свой Cloudflare Worker». Путь: /apiws?dst=<IP DC>&dc=<номер DC>.
+import { connect } from "cloudflare:sockets";
+
+function toBytes(data) {
+	if (data instanceof ArrayBuffer) {
+		return new Uint8Array(data);
+	}
+	if (typeof data === "string") {
+		return new TextEncoder().encode(data);
+	}
+	if (data && typeof data.arrayBuffer === "function") {
+		return data.arrayBuffer().then((ab) => new Uint8Array(ab));
+	}
+	return new Uint8Array();
+}
+
+export default {
+	async fetch(request) {
+		if ((request.headers.get("Upgrade") || "").toLowerCase() !== "websocket") {
+			return new Response("Expected websocket", { status: 426 });
+		}
+
+		const url = new URL(request.url);
+		if (url.pathname !== "/apiws") {
+			return new Response("Not found", { status: 404 });
+		}
+
+		const dst = url.searchParams.get("dst");
+		if (!dst) {
+			return new Response("Missing dst", { status: 400 });
+		}
+
+		const pair = new WebSocketPair();
+		const client = pair[0];
+		const server = pair[1];
+		server.accept();
+
+		const socket = connect({ hostname: dst, port: 443 });
+		const tcpReader = socket.readable.getReader();
+		const tcpWriter = socket.writable.getWriter();
+
+		server.addEventListener("message", async (event) => {
+			try {
+				await tcpWriter.write(await toBytes(event.data));
+			} catch {
+				try {
+					server.close(1011, "tcp write failed");
+				} catch {}
+			}
+		});
+
+		server.addEventListener("close", async () => {
+			try {
+				await tcpWriter.close();
+			} catch {}
+			try {
+				socket.close();
+			} catch {}
+		});
+
+		(async () => {
+			try {
+				while (true) {
+					const { value, done } = await tcpReader.read();
+					if (done) {
+						break;
+					}
+					if (value) {
+						server.send(value);
+					}
+				}
+			} catch {
+			} finally {
+				try {
+					server.close();
+				} catch {}
+				try {
+					tcpReader.releaseLock();
+				} catch {}
+				try {
+					socket.close();
+				} catch {}
+			}
+		})();
+
+		return new Response(null, { status: 101, webSocket: client });
+	},
+};
+"""
+
+private fun copyWorkerCode(context: Context) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText("cloudflare-worker.js", WORKER_CODE))
+    Toast.makeText(context, "Код Worker скопирован", Toast.LENGTH_SHORT).show()
 }
 
 @Composable
