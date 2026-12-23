@@ -1322,6 +1322,7 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
     var verbose by remember { mutableStateOf(prefs.getBoolean("py_verbose", false)) }
 
     var engine by remember { mutableStateOf(prefs.getString("engine", "python") ?: "python") }
+    val context = LocalContext.current
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -1467,7 +1468,7 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
                 url = "https://dash.cloudflare.com/?to=/:account/workers-and-pages"
             )
             OutlinedButton(
-                onClick = { copyWorkerCode(LocalContext.current) },
+                onClick = { copyWorkerCode(context) },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Копировать код Worker")
