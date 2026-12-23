@@ -824,7 +824,7 @@ private fun Screen(
             dictorSummary = "${readerMode.label()} · " +
                 if (narratorSettings.source == NarratorSource.App) "голос приложения" else "через TalkBack",
             onOpenDictor = { screen = AppScreen.Dictor },
-            engineSummary = "Оригинальный (Python)",
+            engineSummary = if (prefs.getString("engine", "python") == "native") "Наш (Kotlin)" else "Оригинальный (Python)",
             onOpenEngine = { screen = AppScreen.Engine },
             onBack = { screen = AppScreen.Menu },
         )
@@ -1319,6 +1319,7 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
     var noSecure by remember { mutableStateOf(prefs.getBoolean("py_nosecure", false)) }
     var verbose by remember { mutableStateOf(prefs.getBoolean("py_verbose", false)) }
 
+    var engine by remember { mutableStateOf(prefs.getString("engine", "python") ?: "python") }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -1347,6 +1348,24 @@ private fun EngineScreen(prefs: SharedPreferences, running: Boolean, onBack: () 
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            OptionSelector(
+                title = "Движок",
+                options = listOf("python" to "Оригинальный (Python)", "native" to "Наш (Kotlin)"),
+                current = engine,
+                onChange = {
+                    engine = it
+                    prefs.edit().putString("engine", it).apply()
+                },
+            )
+            Text(
+                if (engine == "native") {
+                    "Наш движок на Kotlin: быстрый запуск, меньше места. Свои домены Cloudflare (Worker) из поля ниже используются."
+                } else {
+                    "Оригинальный TG WS Proxy 1.12.0 на встроенном Python: пул соединений, HTTP/2 для медиа через Cloudflare."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Text(
                 "Оригинальный TG WS Proxy 1.12.0, как на компьютере: пул соединений, HTTP/2 для " +
                     "фото и видео через Cloudflare, автообновление списка доменов. Работает на " +

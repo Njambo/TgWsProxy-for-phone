@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import org.tgwsproxy.mobile.core.ProxyServer
+import org.tgwsproxy.mobile.core.parseDomains
 import kotlin.concurrent.thread
 
 class ProxyService : Service() {
@@ -51,9 +52,37 @@ class ProxyService : Service() {
         ProxyRuntime.setRoute(null)
         ProxyRuntime.setStatus(ProxyStatus.Running(port))
 
-        // Движок на Kotlin скрыт из настроек: прокси всегда работает на оригинальном Python-движке.
-        startPython(port, secretHex, getSharedPreferences("proxy", Context.MODE_PRIVATE))
+        val prefs = getSharedPreferences("proxy", Context.MODE_PRIVATE)
+        if (prefs.getString("engine", "python") == "native") {
+            startNative(port, secretHex, prefs)
+            return START_NOT_STICKY
+        }
+        startPython(port, secretHex, prefs)
         return START_NOT_STICKY
+    }
+
+    /** Собственный движок на Kotlin. Свои домены Cloudflare (Worker) берутся из того же поля, что и для Python. */
+    private fun startNative(port: Int, secretHex: String, prefs: SharedPreferences) {
+        val workerDomains = parseDomains(prefs.getString("py_domains", ""))
+        ProxyRuntime.log("Движок: наш (Kotlin)")
+        if (workerDomains.isNotEmpty()) {
+            ProxyRuntime.log("Свои Worker-домены: ${workerDomains.joinToString(", ")}")
+        }
+        try {
+            val instance = ProxyServer(
+                port = port,
+                secret = hexToBytes(secretHex),
+                workerDomains = workerDomains,
+                onRoute = { route -> ProxyRuntime.setRoute(route) },
+                logLine = { line -> ProxyRuntime.log(line) },
+            )
+            server = instance
+            instance.start()
+        } catch (exception: Exception) {
+            ProxyRuntime.log("Не удалось запустить: ${exception.message}")
+            ProxyRuntime.setStatus(ProxyStatus.Stopped)
+            stopSelf()
+        }
     }
 
     /** Оригинальный TG WS Proxy на встроенном Python (Настройки → Движок). */
